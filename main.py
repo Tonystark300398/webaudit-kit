@@ -1,5 +1,42 @@
 from scanner.status import check_status
 
-url = "https://google.com"
-res = check_status(url)
-print(res)
+def explain_status_code(code):
+    """Giải thích ý nghĩa mã HTTP status"""
+    status_explanations = {
+        200: "✅ THÀNH CÔNG - Website hoạt động tốt",
+        301: "🔄 CHUYỂN HƯỚNG - Website đã chuyển sang URL khác",
+        302: "🔄 CHUYỂN HƯỚNG TẠM THỜI",
+        400: "❌ LỖI YÊU CẦU - Request không hợp lệ",
+        401: "❌ CHƯA XÁC THỰC - Cần đăng nhập",
+        403: "❌ BỊ CẤM - Không có quyền truy cập",
+        404: "❌ KHÔNG TÌM THẤY - Trang không tồn tại",
+        500: "🔥 LỖI SERVER - Máy chủ gặp sự cố",
+        502: "🔥 LỖI GATEWAY - Gateway không phản hồi",
+        503: "🔥 DỊCH VỤ KHÔNG KHẢ DỤNG - Server quá tải",
+        504: "🔥 GATEWAY TIMEOUT - Gateway hết thời gian chờ"
+    }
+    return status_explanations.get(code, f"❓ MÃ LẠ: {code}")
+
+# Nhập domain từ người dùng
+domain = input("Nhập domain (ví dụ: google.com): ").strip()
+
+# Thêm https:// nếu cần
+if not domain.startswith(("http://", "https://")):
+    url = "https://" + domain
+else:
+    url = domain
+
+# Check status
+print(f"🔍 Đang kiểm tra: {url}")
+result = check_status(url)
+
+# Hiển thị kết quả chi tiết
+print("\n" + "="*50)
+print("📊 KẾT QUẢ KIỂM TRA WEBSITE")
+print("="*50)
+print(f"🌐 URL: {result['url']}")
+print(f"📡 Online: {'✅ CÓ' if result['online'] else '❌ KHÔNG'}")
+print(f"🔢 HTTP Code: {result['http_code']}")
+print(f"💬 Giải thích: {explain_status_code(result['http_code'])}")
+print(f"⏱️ Response Time: {result['response_time_ms']} ms")
+print("="*50)
