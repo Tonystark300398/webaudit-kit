@@ -23,6 +23,4 @@ def check_status(url):
         result["online"] = False
 
     return result
-url = "https://google.com"
-res = check_status(url)
-print(res)
+
