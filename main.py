@@ -1,4 +1,5 @@
-from scanner.status import check_status
+# main.py
+from Status_checker.status import check_status
 
 def explain_status_code(code):
     """Giải thích ý nghĩa mã HTTP status"""
@@ -17,26 +18,30 @@ def explain_status_code(code):
     }
     return status_explanations.get(code, f"❓ MÃ LẠ: {code}")
 
-# Nhập domain từ người dùng
-domain = input("Nhập domain (ví dụ: google.com): ").strip()
+def main():
+    # Nhập domain từ người dùng
+    domain = input("Nhập domain (ví dụ: google.com): ").strip()
 
-# Thêm https:// nếu cần
-if not domain.startswith(("http://", "https://")):
-    url = "https://" + domain
-else:
-    url = domain
+    # Thêm https:// nếu cần
+    if not domain.startswith(("http://", "https://")):
+        url = "https://" + domain
+    else:
+        url = domain
 
-# Check status
-print(f"🔍 Đang kiểm tra: {url}")
-result = check_status(url)
+    # Check status
+    print(f"🔍 Đang kiểm tra: {url}")
+    result = check_status(url)
 
-# Hiển thị kết quả chi tiết
-print("\n" + "="*50)
-print("📊 KẾT QUẢ KIỂM TRA WEBSITE")
-print("="*50)
-print(f"🌐 URL: {result['url']}")
-print(f"📡 Online: {'✅ CÓ' if result['online'] else '❌ KHÔNG'}")
-print(f"🔢 HTTP Code: {result['http_code']}")
-print(f"💬 Giải thích: {explain_status_code(result['http_code'])}")
-print(f"⏱️ Response Time: {result['response_time_ms']} ms")
-print("="*50)
+    # Hiển thị kết quả chi tiết
+    print("\n" + "="*50)
+    print("📊 KẾT QUẢ KIỂM TRA WEBSITE")
+    print("="*50)
+    print(f"🌐 URL: {result['url']}")
+    print(f"📡 Online: {'✅ CÓ' if result['online'] else '❌ KHÔNG'}")
+    print(f"🔢 HTTP Code: {result['http_code']}")
+    print(f"💬 Giải thích: {explain_status_code(result['http_code'])}")
+    print(f"⏱️ Response Time: {result['response_time_ms']} ms")
+    print("="*50)
+
+if __name__ == "__main__":
+    main()
