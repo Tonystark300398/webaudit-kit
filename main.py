@@ -1,5 +1,6 @@
 # main.py
 from Status_checker.status import check_status
+from Security.security import check_https, check_headers, check_directory_listing, check_server_version
 
 def explain_status_code(code):
     """Giải thích ý nghĩa mã HTTP status"""
@@ -41,6 +42,27 @@ def main():
     print(f"🔢 HTTP Code: {result['http_code']}")
     print(f"💬 Giải thích: {explain_status_code(result['http_code'])}")
     print(f"⏱️ Response Time: {result['response_time_ms']} ms")
+    print("="*50)
+    #check security
+    print("\n" + "="*50)
+    print("📊 KẾT QUẢ KIỂM TRA BẢO MẬT")
+    print("="*50)
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    print("🔒 Kiểm tra HTTPS:", "✅ Có" if check_https(url) else "❌ Không")
+    print("🛡️ Kiểm tra Header:")
+    headers = check_headers(url)
+    if headers:
+        for key, value in headers.items():
+            print(f"  {key}: {value}")
+    else:
+            print("  Không lấy được header")
+
+    dirs = check_directory_listing(url)
+    print("📂 Directory lộ:", dirs if dirs else "Không phát hiện")
+
+    server = check_server_version(url)
+    print("🖥️ Server Version:", server)
     print("="*50)
 
 if __name__ == "__main__":
