@@ -341,6 +341,19 @@ def get_security_theme():
         font-size: 12px !important;
         background: transparent !important;
     }
+    #secondaryButton {
+        background-color: #546e7a;
+        color: white;
+        border: 1px solid #78909c;
+        border-radius: 6px;
+        padding: 8px 16px;
+        font-weight: 600;
+        font-size: 11px;
+    }
+    #secondaryButton:hover {
+        background-color: #78909c;
+        border-color: #90a4ae;
+    }
     """
 
 

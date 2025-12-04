@@ -6,11 +6,26 @@ import json
 import subprocess
 import datetime
 
+
 # THÊM THƯ MỤC CHA VÀO PATH
 current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(current_dir)  # Thư mục cha (WEBSITE-SCANNER)
 if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
+
+# Thêm thư mục Basic_check vào sys.path
+current_dir = os.path.dirname(os.path.abspath(__file__))
+basic_check_dir = os.path.join(current_dir, "..", "Basic_check")
+if basic_check_dir not in sys.path:
+    sys.path.insert(0, basic_check_dir)
+
+# Import BasicSecurityScanner
+try:
+    from Basic_checks.basic_check import BasicSecurityScanner
+    BASIC_CHECK_AVAILABLE = True
+except ImportError as e:
+    print(f"Warning: Cannot import BasicSecurityScanner: {e}")
+    BASIC_CHECK_AVAILABLE = False
 
 from PyQt5.QtWidgets import *
 from PyQt5.QtCore import *
@@ -23,13 +38,15 @@ from components import (
     HeaderTable,
     ScanProgressBar,
     SecurityScoreProgress,
-    InputPanel
+    InputPanel,
+    AdvancedScanPanel
 )
 from themes import get_security_theme
 
 # Import các module scanner khác
 import requests
 from Status_checker.status import check_status
+from Reports.report import ReportExporter
 from Security.security import check_https, check_headers, check_directory_listing, check_server_version
 class ScanThread(QThread):
     """Thread để thực hiện quét website mà không block GUI"""
@@ -251,7 +268,56 @@ class ScanThread(QThread):
         
         return warnings
 
-
+class BasicScanThread(QThread):
+    """Thread để thực hiện quét nâng cao từ basic_check.py"""
+    scan_complete = pyqtSignal(dict, str)  # results, scan_type
+    scan_error = pyqtSignal(str, str)  # error, scan_type
+    scan_progress = pyqtSignal(str, str)  # message, scan_type
+    
+    def __init__(self, url, scan_type="all"):
+        super().__init__()
+        self.url = url
+        self.scan_type = scan_type
+        self.scanner = None
+    
+    def run(self):
+        try:
+            if not BASIC_CHECK_AVAILABLE:
+                self.scan_error.emit("Module basic_check chưa được cài đặt!", self.scan_type)
+                return
+            
+            self.scan_progress.emit(f"Đang khởi tạo scanner...", self.scan_type)
+            
+            # Tạo scanner
+            self.scanner = BasicSecurityScanner(self.url)
+            
+            if self.scan_type == "all":
+                self.scan_progress.emit("Đang quét tất cả tính năng...", self.scan_type)
+                results = self.scanner.scan_all()
+            elif self.scan_type == "common_vulns":
+                self.scan_progress.emit("Đang quét lỗi phổ biến...", self.scan_type)
+                self.scanner.common_vulnerabilities_scan()
+                results = self.scanner.results
+            elif self.scan_type == "xss":
+                self.scan_progress.emit("Đang quét XSS cơ bản...", self.scan_type)
+                self.scanner.basic_xss_scan()
+                results = self.scanner.results
+            elif self.scan_type == "open_redirect":
+                self.scan_progress.emit("Đang quét Open Redirect...", self.scan_type)
+                self.scanner.open_redirect_scan()
+                results = self.scanner.results
+            elif self.scan_type == "directory":
+                self.scan_progress.emit("Đang quét Directory Listing...", self.scan_type)
+                self.scanner.directory_listing_scan()
+                results = self.scanner.results
+            else:
+                self.scan_error.emit(f"Loại quét không hợp lệ: {self.scan_type}", self.scan_type)
+                return
+            
+            self.scan_complete.emit(results, self.scan_type)
+            
+        except Exception as e:
+            self.scan_error.emit(f"Lỗi khi quét: {str(e)}", self.scan_type)
 class WebsiteScannerApp(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -355,7 +421,8 @@ class WebsiteScannerApp(QMainWindow):
                 color: #b0bec5;
             }
         """)
-        
+        self.input_panel.url_input.textChanged.connect(self.on_url_changed)
+
         # Tab 1: Tổng quan
         self.overview_tab = self.create_overview_tab()
         self.tab_widget.addTab(self.overview_tab, "📊 Tổng quan")
@@ -371,6 +438,10 @@ class WebsiteScannerApp(QMainWindow):
         # Tab 4: Chi tiết
         self.details_tab = self.create_details_tab()
         self.tab_widget.addTab(self.details_tab, "🔍 Chi tiết")
+
+        # Tab 5: Basic Checks (Quét nâng cao)
+        self.basic_checks_tab = self.create_basic_checks_tab()
+        self.tab_widget.addTab(self.basic_checks_tab, "🛠️ Basic Checks")
         
         main_layout.addWidget(self.tab_widget)
         
@@ -577,6 +648,249 @@ class WebsiteScannerApp(QMainWindow):
         
         return widget
     
+    # def clear_basic_checks_results(self):
+    #     """Xóa tất cả kết quả basic checks - PHƯƠNG THỨC CÒN THIẾU"""
+    #     # Kiểm tra xem có thuộc tính basic_check_results không
+    #     if not hasattr(self, 'basic_check_results'):
+    #         self.basic_check_results = {}
+        
+    #     # Xóa dữ liệu
+    #     self.basic_check_results.clear()
+    
+    #     # Xóa nội dung text widgets nếu chúng tồn tại
+    #     if hasattr(self, 'common_vulns_text'):
+    #         self.common_vulns_text.clear()
+        
+    #     if hasattr(self, 'xss_text'):
+    #         self.xss_text.clear()
+        
+    #     if hasattr(self, 'open_redirect_text'):
+    #         self.open_redirect_text.clear()
+    
+    #     if hasattr(self, 'dir_listing_text'):
+    #         self.dir_listing_text.clear()
+        
+    #     # Reset advanced panel nếu có
+    #     if hasattr(self, 'advanced_panel'):
+    #         self.advanced_panel.clear_results()
+        
+    #     self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
+    def clear_basic_checks_results(self):
+        """Xóa tất cả kết quả basic checks"""
+        # Khởi tạo nếu chưa có
+        if not hasattr(self, 'basic_check_results'):
+            self.basic_check_results = {}
+    
+        # Xóa dữ liệu
+        self.basic_check_results.clear()
+        
+        # Xóa nội dung text widget
+        if hasattr(self, 'basic_results_text'):
+            self.basic_results_text.clear()
+            # Thêm thông báo sau khi xóa
+            self.basic_results_text.setPlaceholderText("Kết quả quét sẽ hiển thị ở đây...")
+    
+        # Reset advanced panel
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.clear_results()
+        
+        # Hiển thị thông báo thành công
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle("Thành công")
+        
+        html_content = """
+        <html>
+        <body style="color: black; font-family: Arial, sans-serif;">
+            <div style="font-size: 11pt; margin-bottom: 10px;">
+                <span style="font-weight: bold; color: #4CAF50;">✓ ĐÃ XÓA KẾT QUẢ</span>
+            </div>
+            <div style="font-size: 10pt; color: #424242;">
+                Tất cả kết quả quét đã được xóa thành công.
+            </div>
+        </body>
+        </html>
+        """
+        
+        msg_box.setText(html_content)
+        msg_box.setTextFormat(Qt.RichText)
+        msg_box.setIcon(QMessageBox.NoIcon)
+        msg_box.setStandardButtons(QMessageBox.Ok)
+    
+        msg_box.setStyleSheet("""
+            QMessageBox {
+                background-color: white;
+            }
+            QPushButton {
+                background-color: #4CAF50;
+                color: white;
+                border: none;
+                padding: 8px 20px;
+                border-radius: 4px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #45a049;
+            }
+        """)
+    
+        msg_box.exec_()
+    
+        self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
+    def start_basic_scan(self, url, scan_type):
+        """Bắt đầu quét nâng cao từ basic_check - PHƯƠNG THỨC CÒN THIẾU"""
+        if not url or not url.strip():
+            QMessageBox.warning(self, "Lỗi", "Vui lòng nhập URL trước!")
+            return
+        
+        # Khởi tạo nếu chưa có
+        if not hasattr(self, 'basic_check_results'):
+            self.basic_check_results = {}
+    
+        # Cập nhật panel trạng thái
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.set_scan_progress(scan_type, True)
+        
+        # Tạo thread
+        self.basic_scan_thread = BasicScanThread(url, scan_type)
+        self.basic_scan_thread.scan_complete.connect(self.on_basic_scan_complete)
+        self.basic_scan_thread.scan_error.connect(self.on_basic_scan_error)
+        self.basic_scan_thread.scan_progress.connect(self.on_basic_scan_progress)
+        self.basic_scan_thread.start()
+
+    def on_basic_scan_complete(self, results, scan_type):
+        """Xử lý khi quét nâng cao hoàn tất - PHƯƠNG THỨC CÒN THIẾU"""
+        # Khởi tạo nếu chưa có
+        if not hasattr(self, 'basic_check_results'):
+            self.basic_check_results = {}
+    
+        # Lưu kết quả
+        self.basic_check_results[scan_type] = results
+        
+        # Cập nhật panel
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.set_scan_progress(scan_type, False)
+            self.advanced_panel.update_scan_results(scan_type, results)
+        
+        # Hiển thị kết quả chi tiết
+        self.display_basic_check_results(results, scan_type)
+    
+        # Chuyển sang tab Basic Checks (index 4)
+        self.tab_widget.setCurrentIndex(4)
+        
+        # Hiển thị thông báo
+        scan_names = {
+            "common_vulns": "lỗi phổ biến",
+            "xss": "XSS",
+            "open_redirect": "Open Redirect",
+            "directory": "Directory Listing"
+        }
+    
+        name = scan_names.get(scan_type, "quét")
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle("Hoàn thành")
+        # QMessageBox.information(self, "Hoàn thành", f"Đã quét xong {name}!")
+        # Tạo nội dung HTML với style
+        html_content = f"""
+        <html>
+        <body style="color: black; font-family: Arial, sans-serif;">
+            <div style="font-size: 11pt; margin-bottom: 10px;">
+                <span style="font-weight: bold; color: #2E7D32;">✓ QUÉT HOÀN TẤT</span>
+            </div>
+            <div style="font-size: 10pt; color: #424242; line-height: 1.4;">
+                Đã hoàn thành quét <b>{name}</b><br>
+                URL: <span style="color: #1565C0;">{results.get('url', 'N/A')[:50]}...</span>
+            </div>
+        </body>
+        </html>
+        """
+        msg_box.setText(html_content)
+        msg_box.setTextFormat(Qt.RichText)  # Cho phép hiển thị HTML
+        
+        # Đặt icon thành NoIcon để không hiển thị icon mặc định
+        msg_box.setIcon(QMessageBox.NoIcon)
+        
+        # Chỉ có nút OK
+        msg_box.setStandardButtons(QMessageBox.Ok)
+         # Style cho QMessageBox
+        msg_box.setStyleSheet("""
+            QMessageBox {
+                background-color: white;
+                font-family: "Segoe UI", Arial;
+            }
+            QMessageBox QLabel {
+                color: black;
+            }
+            QPushButton {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            min-width: 80px;
+            }
+            QPushButton:hover {
+            background-color: #45a049;
+            }
+        """)
+        # Hiển thị message box
+        msg_box.exec_()
+    def on_basic_scan_error(self, error_msg, scan_type):
+        """Xử lý lỗi khi quét nâng cao - PHƯƠNG THỨC CÒN THIẾU"""
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.set_scan_progress(scan_type, False)
+    
+        QMessageBox.critical(self, "Lỗi quét", f"{error_msg}\n\nLoại quét: {scan_type}")
+
+    def on_basic_scan_progress(self, message, scan_type):
+        """Cập nhật tiến độ quét - PHƯƠNG THỨC CÒN THIẾU"""
+        self.status_bar.showMessage(f"{scan_type}: {message}")
+
+    def display_basic_check_results(self, results, scan_type):
+        """Hiển thị kết quả quét nâng cao - Phiên bản đơn giản"""
+        if not hasattr(self, 'basic_results_text'):
+            return
+        
+        current_text = self.basic_results_text.toPlainText()
+        new_content = []
+        
+        # Thêm separator nếu đã có nội dung
+        if current_text:
+            new_content.append(current_text)
+            new_content.append("\n" + "="*60 + "\n")
+        
+        # Thêm kết quả mới
+        new_content.append(f"【{scan_type.upper()}】 Kết quả quét")
+        new_content.append(f"URL: {results.get('url', 'N/A')}")
+        new_content.append(f"Thời gian: {results.get('scan_time', 'N/A')}")
+        new_content.append("-"*40)
+    
+        # Thêm chi tiết theo loại quét
+        if scan_type == "common_vulns":
+            vulns = results.get('common_vulns', [])
+            new_content.append(f"Lỗi phổ biến: {len(vulns)}")
+            for vuln in vulns:
+                new_content.append(f"• {vuln.get('type', 'Unknown')}: {vuln.get('description', '')}")
+    
+        elif scan_type == "xss":
+            xss_vulns = results.get('xss_vulnerabilities', [])
+            new_content.append(f"Lỗi XSS: {len(xss_vulns)}")
+            for xss in xss_vulns[:3]:  # Chỉ hiển thị 3 lỗi đầu
+                new_content.append(f"• Parameter: {xss.get('parameter', 'N/A')}")
+        
+        elif scan_type == "open_redirect":
+            redirects = results.get('open_redirects', [])
+            new_content.append(f"Lỗi Open Redirect: {len(redirects)}")
+        
+        elif scan_type == "directory":
+            listings = results.get('directory_listing', [])
+            new_content.append(f"Directory Listing: {len(listings)}")
+            for listing in listings[:3]:
+                new_content.append(f"• {listing.get('directory', 'N/A')}")
+    
+        # Hiển thị
+        self.basic_results_text.setPlainText("\n".join(new_content))
+
     def setup_menu(self):
         menubar = self.menuBar()
         menubar.setNativeMenuBar(False)
@@ -644,7 +958,9 @@ class WebsiteScannerApp(QMainWindow):
     def on_scan_complete(self, results):
         """Xử lý kết quả quét hoàn tất"""
         self.scan_results = results
-        
+        # Cập nhật Advanced Panel với URL
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.set_current_url(results.get('url', ''))
         # Cập nhật UI
         self.update_overview_tab(results)
         self.update_security_tab(results)
@@ -658,6 +974,65 @@ class WebsiteScannerApp(QMainWindow):
         
         # Switch to overview tab
         self.tab_widget.setCurrentIndex(0)
+        # Hiển thị thông báo quét hoàn tất (SCAN CHÍNH)
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle("Hoàn thành")
+        # Tính điểm bảo mật
+        score = results.get('score', 0)
+        url = results.get('url', 'N/A')
+        # Xác định mức độ bảo mật
+        if score >= 80:
+            status_text = "🟢 BẢO MẬT TỐT"
+            status_color = "#2E7D32"
+        elif score >= 60:
+            status_text = "🟡 BẢO MẬT KHÁ"
+            status_color = "#F9A825"
+        else:
+            status_text = "🔴 CẦN CẢI THIỆN"
+            status_color = "#C62828"
+        html_content = f"""
+        <html>
+        <body style="color: black; font-family: Arial, sans-serif;">
+            <div style="font-size: 11pt; margin-bottom: 10px;">
+                <span style="font-weight: bold; color: #1565C0;">✓ QUÉT HOÀN TẤT</span>
+            </div>
+            <div style="font-size: 10pt; color: #424242; line-height: 1.4;">
+                <b>URL:</b> <span style="color: #0D47A1;">{url[:40]}...</span><br>
+                <b>Điểm bảo mật:</b> <span style="font-weight: bold; color: {status_color};">{score}/100</span><br>
+                <b>Trạng thái:</b> <span style="color: {status_color}; font-weight: bold;">{status_text}</span>
+            </div>
+            <div style="margin-top: 10px; font-size: 9pt; color: #757575; border-top: 1px solid #E0E0E0; padding-top: 8px;">
+                 Kết quả đã được hiển thị trong các tab
+            </div>
+        </body>
+        </html>
+        """
+        msg_box.setText(html_content)
+        msg_box.setTextFormat(Qt.RichText)
+        msg_box.setIcon(QMessageBox.NoIcon)
+        msg_box.setStandardButtons(QMessageBox.Ok)
+
+        msg_box.setStyleSheet("""
+        QMessageBox {
+            background-color: white;
+        }
+        QPushButton {
+            background-color: #2196F3;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            min-width: 80px;
+        }
+         QPushButton:hover {
+            background-color: #1976D2;
+        }
+    """)
+        msg_box.exec_()
+        # Cập nhật Advanced Panel với URL
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.set_current_url(results.get('url', ''))
     
     def on_scan_error(self, error_msg):
         QMessageBox.critical(self, "Lỗi", f"Quét thất bại:\n{error_msg}")
@@ -765,7 +1140,11 @@ class WebsiteScannerApp(QMainWindow):
         # Raw data (JSON format)
         raw_data = json.dumps(results, indent=2, ensure_ascii=False)
         self.raw_data_text.setPlainText(raw_data)
-    
+    def on_url_changed(self):
+        """Khi URL input thay đổi"""
+        url = self.input_panel.get_url()
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.set_current_url(url)
     # ===== HELPER FUNCTIONS =====
     
     def explain_status_code(self, code):
@@ -896,589 +1275,173 @@ class WebsiteScannerApp(QMainWindow):
     def new_scan(self):
         """Bắt đầu quét mới"""
         self.clear_results()
-    
     def export_report(self):
-        """Xuất báo cáo"""
+        """Xuất báo cáo - GỌI TỪ GUI"""
         if not self.scan_results:
             QMessageBox.warning(self, "Không có dữ liệu", "Vui lòng quét website trước!")
             return
-    
-        # Thêm option PDF vào file dialog
+        
+        # Hiển thị hộp thoại chọn file
         file_path, selected_filter = QFileDialog.getSaveFileName(
-            self, 
-            "Lưu báo cáo", 
-            "", 
+            self,
+            "Lưu báo cáo",
+            "",
             "PDF Files (*.pdf);;HTML Files (*.html);;JSON Files (*.json);;Text Files (*.txt)"
         )
-    
+        
         if file_path:
             try:
-                # Xử lý theo loại file
+                # Xác định loại file
                 if file_path.endswith('.pdf'):
-                    self.export_pdf_report(file_path)
-                elif file_path.endswith('.json'):
-                    with open(file_path, 'w', encoding='utf-8') as f:
-                        json.dump(self.scan_results, f, indent=2, ensure_ascii=False)
+                    file_type = 'pdf'
                 elif file_path.endswith('.html'):
-                    self.export_html_report(file_path)
+                    file_type = 'html'
+                elif file_path.endswith('.json'):
+                    file_type = 'json'
                 else:
-                    # Text format
-                    with open(file_path, 'w', encoding='utf-8') as f:
-                        f.write(f"BÁO CÁO BẢO MẬT WEBSITE\n")
-                        f.write(f"Thời gian: {time.strftime('%H:%M:%S %d/%m/%Y')}\n")
-                        f.write(f"URL: {self.scan_results.get('url', 'N/A')}\n")
-                        f.write(f"Điểm bảo mật: {self.scan_results.get('score', 0)}/100\n")
-                        f.write("\n---\n")
-            
-                # Hiển thị thông báo thành công
-                success_msg = f"✅ Đã xuất báo cáo thành công!\n\n"
-                success_msg += f"📄 File: {os.path.basename(file_path)}\n"
-                success_msg += f"📁 Đường dẫn: {file_path}\n"
-                success_msg += f"📏 Kích thước: {os.path.getsize(file_path):,} bytes"
-            
-                msg_box = QMessageBox(self)
-                msg_box.setIcon(QMessageBox.Information)
-                msg_box.setWindowTitle("Thành công")
-                msg_box.setText(success_msg)
-            
-                # Thêm nút mở thư mục
-                msg_box.addButton("Mở thư mục", QMessageBox.ActionRole)
-                msg_box.addButton("OK", QMessageBox.AcceptRole)
-            
-                response = msg_box.exec_()
-            
-                if response == 0:  # Nút "Mở thư mục"
-                    # Mở thư mục chứa file
-                    if sys.platform == 'win32':
-                        os.startfile(os.path.dirname(file_path))
-                    elif sys.platform == 'darwin':  # macOS
-                        subprocess.call(['open', os.path.dirname(file_path)])
-                    else:  # Linux
-                        subprocess.call(['xdg-open', os.path.dirname(file_path)])
+                    file_type = 'txt'
                 
+                # Tạo ReportExporter và xuất file
+                exporter = ReportExporter(self.scan_results, self)
+                success = exporter.export_report(file_path, file_type)
+                
+                if success:
+                    # Hiển thị thông báo thành công
+                    success_msg = f"✅ Đã xuất báo cáo thành công!\n\n"
+                    success_msg += f"📄 File: {os.path.basename(file_path)}\n"
+                    success_msg += f"📁 Đường dẫn: {file_path}\n"
+                    success_msg += f"📏 Kích thước: {os.path.getsize(file_path):,} bytes"
+                    
+                    # Tạo message box
+                    msg_box = QMessageBox(self)
+                    msg_box.setWindowTitle("Export Successful")
+                    # Sử dụng HTML với style màu đen
+                    msg_box.setText(
+                        "<html>"
+                        "<body style='color: black;'>"
+                        "<span style='font-size: 8pt; font-weight: bold;'>Xuất file PDF thành công!</span><br><br>"
+                        f"<span style='color: #333333;'>Tên file: {os.path.basename(file_path)}</span>"
+                        "</body>"
+                        "</html>"
+                        
+                    )
+                    # KHÔNG có icon mặc định
+                    msg_box.setIcon(QMessageBox.NoIcon)
+                    
+                    # Chỉ có nút OK
+                    msg_box.setStandardButtons(QMessageBox.Ok)
+                    
+                    response = msg_box.exec_()
+                    
+                    if response == 0:  # Nút "Mở thư mục"
+                        # Mở thư mục chứa file
+                        if sys.platform == 'win32':
+                            os.startfile(os.path.dirname(file_path))
+                        elif sys.platform == 'darwin':  # macOS
+                            subprocess.call(['open', os.path.dirname(file_path)])
+                        else:  # Linux
+                            subprocess.call(['xdg-open', os.path.dirname(file_path)])
+                else:
+                    QMessageBox.critical(self, "Lỗi", "Xuất báo cáo thất bại!")
+                    
             except Exception as e:
                 QMessageBox.critical(self, "Lỗi", f"Xuất báo cáo thất bại:\n{str(e)}")
     
-
-    # def export_pdf_report(self, file_path):
-    #     """Xuất báo cáo PDF"""
-    #     try:
-    #         from reportlab.lib.pagesizes import A4
-    #         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
-    #         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    #         from reportlab.lib.units import inch
-    #         from reportlab.lib import colors
-    #         from reportlab.lib.enums import TA_CENTER, TA_LEFT
-    #         from reportlab.pdfgen import canvas
-    #         import datetime
-        
-    #         # Tạo document
-    #         doc = SimpleDocTemplate(file_path, pagesize=A4)
-    #         story = []
-        
-    #         # Styles
-    #         styles = getSampleStyleSheet()
-        
-    #         # Custom styles
-    #         title_style = ParagraphStyle(
-    #             'CustomTitle',
-    #             parent=styles['Heading1'],
-    #             fontSize=24,
-    #             textColor=colors.HexColor('#4CAF50'),
-    #             spaceAfter=30,
-    #             alignment=TA_CENTER
-    #         )
-        
-    #         heading_style = ParagraphStyle(
-    #             'CustomHeading',
-    #             parent=styles['Heading2'],
-    #             fontSize=16,
-    #             textColor=colors.HexColor('#2196F3'),
-    #             spaceAfter=12,
-    #             spaceBefore=20
-    #         )
-            
-    #         normal_style = ParagraphStyle(
-    #             'CustomNormal',
-    #             parent=styles['Normal'],
-    #             fontSize=10,
-    #             textColor=colors.black,
-    #             spaceAfter=6
-    #         )
-        
-    #         # Tiêu đề
-    #         title = Paragraph("🔐 BÁO CÁO BẢO MẬT WEBSITE", title_style)
-    #         story.append(title)
-            
-    #         # Thông tin cơ bản
-    #         story.append(Paragraph(f"<b>Thời gian:</b> {time.strftime('%H:%M:%S %d/%m/%Y')}", normal_style))
-    #         story.append(Paragraph(f"<b>URL:</b> {self.scan_results.get('url', 'N/A')}", normal_style))
-    #         story.append(Spacer(1, 20))
-            
-    #         # 1. TỔNG QUAN
-    #         story.append(Paragraph("📊 TỔNG QUAN", heading_style))
-        
-    #         # Tạo table cho tổng quan
-    #         overview_data = [
-    #             ['Thông số', 'Giá trị', 'Trạng thái'],
-    #             ['Điểm bảo mật', f"{self.scan_results.get('score', 0)}/100", 
-    #             self.get_score_status(self.scan_results.get('score', 0))],
-    #             ['HTTPS', 'Có' if self.scan_results.get('https') else 'Không', 
-    #             '✅' if self.scan_results.get('https') else '❌'],
-    #             ['HTTP Code', str(self.scan_results.get('http_code', '---')), 
-    #             self.get_http_status(self.scan_results.get('http_code', 0))],
-    #             ['Thời gian phản hồi', f"{self.scan_results.get('response_time', 0)}ms", 
-    #             '✅ Tốt' if self.scan_results.get('response_time', 1000) < 1000 else '⚠️ Chậm'],
-    #             ['Trạng thái', 'ONLINE' if self.scan_results.get('online') else 'OFFLINE', 
-    #             '✅' if self.scan_results.get('online') else '❌']
-    #         ]
-        
-    #         overview_table = Table(overview_data, colWidths=[2*inch, 2*inch, 1.5*inch])
-    #         overview_table.setStyle(TableStyle([
-    #             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4CAF50')),
-    #             ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-    #             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-    #             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-    #             ('FONTSIZE', (0, 0), (-1, 0), 12),
-    #             ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-    #             ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-    #             ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-    #             ('FONTSIZE', (0, 1), (-1, -1), 10),
-    #         ]))
-        
-    #         story.append(overview_table)
-    #         story.append(Spacer(1, 20))
-        
-    #         # 2. SECURITY HEADERS
-    #         story.append(Paragraph("🛡️ SECURITY HEADERS", heading_style))
-            
-    #         headers = self.scan_results.get('headers', {})
-    #         if headers:
-    #             headers_data = [['Header', 'Giá trị', 'Trạng thái']]
-    #             for header, value in headers.items():
-    #                 status = "✅" if value else "❌"
-    #                 display_value = value[:50] + "..." if value and len(value) > 50 else value or "Thiếu"
-    #                 headers_data.append([header, display_value, status])
-                
-    #             headers_table = Table(headers_data, colWidths=[2*inch, 3*inch, 0.8*inch])
-    #             headers_table.setStyle(TableStyle([
-    #                 ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2196F3')),
-    #                 ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-    #                 ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-    #                 ('ALIGN', (2, 1), (2, -1), 'CENTER'),
-    #                 ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-    #                 ('FONTSIZE', (0, 0), (-1, 0), 11),
-    #                 ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
-    #                 ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-    #                 ('GRID', (0, 0), (-1, -1), 1, colors.lightgrey),
-    #                 ('FONTSIZE', (0, 1), (-1, -1), 9),
-    #                 ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
-    #             ]))
-    #             story.append(headers_table)
-    #         else:
-    #             story.append(Paragraph("Không có thông tin headers", normal_style))
-            
-    #         story.append(Spacer(1, 20))
-        
-    #     # 3. CẢNH BÁO BẢO MẬT
-    #         story.append(Paragraph("⚠️ CẢNH BÁO BẢO MẬT", heading_style))
-            
-    #         warnings = self.scan_results.get('warnings', [])
-    #         if warnings:
-    #             for i, warning in enumerate(warnings):
-    #                 # Xác định màu dựa trên loại cảnh báo
-    #                 if '❌' in warning:
-    #                     color = colors.red
-    #                 elif '⚠️' in warning:
-    #                     color = colors.orange
-    #                 else:
-    #                     color = colors.black
-                    
-    #                 warning_text = f"• {warning}"
-    #                 warning_para = Paragraph(warning_text, ParagraphStyle(
-    #                     'Warning',
-    #                     parent=normal_style,
-    #                     textColor=color,
-    #                     leftIndent=20
-    #                 ))
-    #                 story.append(warning_para)
-    #         else:
-    #             story.append(Paragraph("🔐 Không phát hiện rủi ro nghiêm trọng.", normal_style))
-        
-    #         story.append(Spacer(1, 20))
-        
-    #         # 4. ĐỀ XUẤT CẢI THIỆN
-    #         story.append(Paragraph("💡 ĐỀ XUẤT CẢI THIỆN", heading_style))
-            
-    #         recommendations = self.scan_results.get('recommendations', [])
-    #         if recommendations:
-    #             for rec in recommendations:
-    #                 rec_para = Paragraph(f"• {rec}", ParagraphStyle(
-    #                     'Recommendation',
-    #                     parent=normal_style,
-    #                     textColor=colors.HexColor('#4CAF50'),
-    #                     leftIndent=20
-    #                 ))
-    #                 story.append(rec_para)
-    #         else:
-    #             story.append(Paragraph("🎉 Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.", normal_style))
-        
-    #         story.append(Spacer(1, 20))
-        
-    #         # 5. THÔNG TIN THÊM
-    #         story.append(Paragraph("📄 THÔNG TIN THÊM", heading_style))
-        
-    #         # Server info
-    #         server = self.scan_results.get('server', 'Không xác định')
-    #         story.append(Paragraph(f"<b>Server:</b> {server}", normal_style))
-        
-    #         # Directory listing
-    #         dirs = self.scan_results.get('directory_listing', [])
-    #         if dirs:
-    #             story.append(Paragraph(f"<b>Directory Listing:</b> Phát hiện {len(dirs)} thư mục", normal_style))
-    #         else:
-    #             story.append(Paragraph("<b>Directory Listing:</b> Không phát hiện", normal_style))
-        
-    #         # Footer
-    #         story.append(Spacer(1, 30))
-    #         footer = Paragraph(
-    #             f"Báo cáo được tạo bởi Security Scanner Pro • Trang 1/1 • {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}",
-    #             ParagraphStyle(
-    #                 'Footer',
-    #                 parent=normal_style,
-    #                 fontSize=8,
-    #                 textColor=colors.grey,
-    #                 alignment=TA_CENTER
-    #             )
-    #         )
-    #         story.append(footer)
-            
-    #         # Build PDF
-    #         doc.build(story)
-        
-    #     except ImportError:
-    #         QMessageBox.critical(self, "Lỗi", 
-    #             "Thư viện ReportLab chưa được cài đặt!\n"
-    #             "Vui lòng cài đặt bằng lệnh: pip install reportlab")
-    #         raise
-    #     except Exception as e:
-    #         raise e
-    def export_pdf_report(self, file_path):
-        """Xuất báo cáo PDF với hỗ trợ Unicode"""
-        try:
-            from reportlab.lib.pagesizes import A4
-            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-            from reportlab.lib.units import inch
-            from reportlab.lib import colors
-            from reportlab.lib.enums import TA_CENTER, TA_LEFT
-            from reportlab.pdfbase import pdfmetrics
-            from reportlab.pdfbase.ttfonts import TTFont  # QUAN TRỌNG: Thêm dòng này
-            import datetime
-        
-        # ===== 1. ĐĂNG KÝ FONT TIẾNG VIỆT =====
-            try:
-                # Thử các font phổ biến trên Windows
-                font_paths = [
-                    "C:/Windows/Fonts/arial.ttf",          # Arial
-                    "C:/Windows/Fonts/tahoma.ttf",         # Tahoma
-                    "C:/Windows/Fonts/times.ttf",          # Times New Roman
-                    "C:/Windows/Fonts/segoeui.ttf",        # Segoe UI
-                    "C:/Windows/Fonts/verdana.ttf",        # Verdana
-                ]
-            
-                registered_font = False
-                for font_path in font_paths:
-                    if os.path.exists(font_path):
-                        font_name = os.path.basename(font_path).split('.')[0]
-                        pdfmetrics.registerFont(TTFont(font_name, font_path))
-                        registered_font = True
-                        print(f"Đã đăng ký font: {font_name}")
-                        break
-            
-                if not registered_font:
-                    # Fallback: Dùng font mặc định
-                    from reportlab.rl_config import canvas_basefontname as _baseFontName
-                    font_name = _baseFontName
-            except:
-                font_name = "Helvetica"  # Fallback
-        
-            # ===== 2. TẠO DOCUMENT =====
-            doc = SimpleDocTemplate(file_path, pagesize=A4)
-            story = []
-        
-            # ===== 3. ĐỊNH NGHĨA STYLES VỚI FONT TIẾNG VIỆT =====
-            styles = getSampleStyleSheet()
-        
-            # Title style
-            title_style = ParagraphStyle(
-                'CustomTitle',
-                parent=styles['Heading1'],
-                fontName=font_name,  # QUAN TRỌNG: Thêm fontName
-                fontSize=22,
-                textColor=colors.HexColor('#4CAF50'),
-                spaceAfter=25,
-                alignment=TA_CENTER
+    def create_basic_checks_tab(self):
+        """Tạo tab Basic Checks cho quét nâng cao - Phiên bản đơn giản"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+    
+        # ===== THÔNG BÁO NẾU BASIC_CHECK KHÔNG CÓ SẴN =====
+        if not BASIC_CHECK_AVAILABLE:
+            warning_label = QLabel(
+                "⚠️ Module basic_check chưa sẵn sàng!\n"
+                "Vui lòng cài đặt dependencies:\n"
+                "pip install beautifulsoup4 requests lxml"
             )
-        
-            # Heading style
-            heading_style = ParagraphStyle(
-                'CustomHeading',
-                parent=styles['Heading2'],
-                fontName=font_name,
-                fontSize=14,
-                textColor=colors.HexColor('#2196F3'),
-                spaceAfter=10,
-                spaceBefore=15
-            )
-        
-            # Normal style
-            normal_style = ParagraphStyle(
-                'CustomNormal',
-                parent=styles['Normal'],
-                fontName=font_name,
-                fontSize=10,
-                textColor=colors.black,
-                spaceAfter=5
-            )
-        
-            # ===== 4. TIÊU ĐỀ =====
-            title = Paragraph("<b>BÁO CÁO BẢO MẬT WEBSITE</b>", title_style)
-            story.append(title)
-        
-            # ===== 5. THÔNG TIN CƠ BẢN =====
-            story.append(Paragraph(f"<b>Thời gian:</b> {time.strftime('%H:%M:%S %d/%m/%Y')}", normal_style))
-            story.append(Paragraph(f"<b>URL:</b> {self.scan_results.get('url', 'N/A')}", normal_style))
-            story.append(Spacer(1, 15))
-        
-            # ===== 6. TỔNG QUAN =====
-            story.append(Paragraph("<b>TỔNG QUAN</b>", heading_style))
-        
-            # Tính điểm và trạng thái
-            score = self.scan_results.get('score', 0)
-            score_status = self.get_score_status(score)
-        
-            # Xử lý emoji để hiển thị đúng
-            def clean_text(text):
-                """Thay thế emoji bằng text để tránh lỗi font"""
-                replacements = {
-                    '✅': '[OK]',
-                    '❌': '[FAIL]',
-                    '⚠️': '[WARN]',
-                    '🟢': '[GREEN]',
-                    '🟡': '[YELLOW]',
-                    '🟠': '[ORANGE]',
-                    '🔴': '[RED]',
-                    '⚫': '[BLACK]',
-                    '🔄': '[REDIRECT]',
-                    '🔥': '[FIRE]',
-                    '❓': '[UNKNOWN]',
-                    '🔐': '[LOCK]',
-                    '🎉': '[CELEBRATE]',
-                    '💡': '[IDEA]',
-                    '📊': '[CHART]',
-                    '🛡️': '[SHIELD]',
-                    '📄': '[DOC]',
-                    '📁': '[FOLDER]',
-                    '📏': '[RULER]'
+            warning_label.setAlignment(Qt.AlignCenter)
+            warning_label.setWordWrap(True)
+            warning_label.setStyleSheet("""
+                QLabel {
+                    color: #ff9800;
+                    font-size: 12px;
+                    font-weight: bold;
+                    padding: 20px;
+                    border: 2px dashed #ff9800;
+                    border-radius: 10px;
+                    background-color: rgba(255, 152, 0, 0.1);
                 }
-                for emoji, replacement in replacements.items():
-                    text = text.replace(emoji, replacement)
-                return text
-            
-            # Tạo table tổng quan
-            overview_data = [
-                ['Thông số', 'Giá trị', 'Trạng thái'],
-                ['Điểm bảo mật', f"{score}/100", clean_text(score_status)],
-                ['HTTPS', 'Có' if self.scan_results.get('https') else 'Không', 
-                '[OK]' if self.scan_results.get('https') else '[FAIL]'],
-                ['HTTP Code', str(self.scan_results.get('http_code', '---')), 
-                clean_text(self.get_http_status(self.scan_results.get('http_code', 0)))],
-                ['Thời gian phản hồi', f"{self.scan_results.get('response_time', 0)}ms", 
-                '[OK] Tốt' if self.scan_results.get('response_time', 1000) < 1000 else '[WARN] Chậm'],
-                ['Trạng thái', 'ONLINE' if self.scan_results.get('online') else 'OFFLINE', 
-                '[OK]' if self.scan_results.get('online') else '[FAIL]']
-            ]
+            """)
+            layout.addWidget(warning_label)
+            layout.addStretch()
+            return widget
+    
+        # ===== PANEL QUÉT NÂNG CAO =====
+        self.advanced_panel = AdvancedScanPanel()
+        layout.addWidget(self.advanced_panel)
         
-            overview_table = Table(overview_data, colWidths=[2*inch, 2*inch, 1.5*inch])
-            overview_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4CAF50')),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                ('FONTNAME', (0, 0), (-1, 0), font_name + '-Bold' if hasattr(pdfmetrics, 'getRegisteredFontNames') and f'{font_name}-Bold' in pdfmetrics.getRegisteredFontNames() else font_name),
-                ('FONTSIZE', (0, 0), (-1, 0), 11),
-                ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
-                ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-                ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-                ('FONTSIZE', (0, 1), (-1, -1), 9),
-                ('FONTNAME', (0, 1), (-1, -1), font_name),
-            ]))
+        # ===== KẾT QUẢ QUÉT =====
+        results_group = QGroupBox("📊 KẾT QUẢ QUÉT")
+        results_layout = QVBoxLayout()
+    
+        # Chỉ cần 1 text edit cho tất cả kết quả
+        self.basic_results_text = QTextEdit()
+        self.basic_results_text.setReadOnly(True)
+        self.basic_results_text.setPlaceholderText("Kết quả quét sẽ hiển thị ở đây...")
+        self.basic_results_text.setMaximumHeight(300)
+    
+        results_layout.addWidget(self.basic_results_text)
+        results_group.setLayout(results_layout)
+        layout.addWidget(results_group)
+    
+        # ===== NÚT ĐIỀU KHIỂN =====
+         # Tạo layout container để căn giữa
+        button_container = QWidget()
+        button_layout = QHBoxLayout(button_container)
+        button_layout.setContentsMargins(0, 0, 0, 0)
         
-            story.append(overview_table)
-            story.append(Spacer(1, 15))
-        
-            # ===== 7. SECURITY HEADERS =====
-            story.append(Paragraph("<b>SECURITY HEADERS</b>", heading_style))
-        
-            headers = self.scan_results.get('headers', {})
-            if headers:
-                headers_data = [['Header', 'Giá trị', 'Trạng thái']]
-                important_headers = ["Strict-Transport-Security", "X-Frame-Options", 
-                                "X-Content-Type-Options", "Content-Security-Policy"]
-                
-                for header in important_headers:
-                    value = headers.get(header)
-                    has_header = bool(value)
-                    display_value = value[:50] + "..." if value and len(value) > 50 else (value or "Thiếu")
-                    status = "[OK]" if has_header else "[FAIL]"
-                    headers_data.append([header, display_value, status])
-                
-                headers_table = Table(headers_data, colWidths=[2.5*inch, 2.5*inch, 0.8*inch])
-                headers_table.setStyle(TableStyle([
-                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2196F3')),
-                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                    ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                    ('ALIGN', (2, 1), (2, -1), 'CENTER'),
-                    ('FONTNAME', (0, 0), (-1, 0), font_name + '-Bold' if hasattr(pdfmetrics, 'getRegisteredFontNames') and f'{font_name}-Bold' in pdfmetrics.getRegisteredFontNames() else font_name),
-                    ('FONTSIZE', (0, 0), (-1, 0), 10),
-                    ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
-                    ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-                    ('GRID', (0, 0), (-1, -1), 1, colors.lightgrey),
-                    ('FONTSIZE', (0, 1), (-1, -1), 9),
-                    ('FONTNAME', (0, 1), (-1, -1), font_name),
-                    ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
-                ]))
-                story.append(headers_table)
-            else:
-                story.append(Paragraph("Không có thông tin headers", normal_style))
-            
-            story.append(Spacer(1, 15))
-            
-            # ===== 8. CẢNH BÁO BẢO MẬT =====
-            story.append(Paragraph("<b>CẢNH BÁO BẢO MẬT</b>", heading_style))
-            
-            warnings = self.scan_results.get('warnings', [])
-            if warnings:
-                for i, warning in enumerate(warnings):
-                    warning_clean = clean_text(warning)
-                    warning_text = f"• {warning_clean}"
-                    
-                    # Xác định màu
-                    if '[FAIL]' in warning_clean:
-                        text_color = colors.red
-                    elif '[WARN]' in warning_clean:
-                        text_color = colors.orange
-                    else:
-                        text_color = colors.black
-                    
-                    warning_para = Paragraph(warning_text, ParagraphStyle(
-                        'Warning',
-                        parent=normal_style,
-                        fontName=font_name,
-                        textColor=text_color,
-                        leftIndent=15
-                    ))
-                    story.append(warning_para)
-            else:
-                story.append(Paragraph("[LOCK] Không phát hiện rủi ro nghiêm trọng.", normal_style))
-            
-            story.append(Spacer(1, 15))
-            
-            # ===== 9. ĐỀ XUẤT CẢI THIỆN =====
-            story.append(Paragraph("<b>ĐỀ XUẤT CẢI THIỆN</b>", heading_style))
-            
-            recommendations = self.scan_results.get('recommendations', [])
-            if recommendations:
-                for rec in recommendations:
-                    rec_clean = clean_text(rec)
-                    rec_para = Paragraph(f"• {rec_clean}", ParagraphStyle(
-                        'Recommendation',
-                        parent=normal_style,
-                        fontName=font_name,
-                        textColor=colors.HexColor('#4CAF50'),
-                        leftIndent=15
-                    ))
-                    story.append(rec_para)
-            else:
-                story.append(Paragraph("[CELEBRATE] Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.", normal_style))
-            
-            story.append(Spacer(1, 15))
-        
-            # ===== 10. THÔNG TIN THÊM =====
-            story.append(Paragraph("<b>THÔNG TIN THÊM</b>", heading_style))
-            
-            # Server info
-            server = self.scan_results.get('server', 'Không xác định')
-            story.append(Paragraph(f"<b>Server:</b> {server}", normal_style))
-            
-            # Directory listing
-            dirs = self.scan_results.get('directory_listing', [])
-            if dirs:
-                story.append(Paragraph(f"<b>Directory Listing:</b> Phát hiện {len(dirs)} thư mục", normal_style))
-            else:
-                story.append(Paragraph("<b>Directory Listing:</b> Không phát hiện", normal_style))
-            
-            # ===== 11. FOOTER =====
-            story.append(Spacer(1, 25))
-            footer_text = f"Báo cáo được tạo bởi Security Scanner Pro • Trang 1/1 • {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}"
-            footer = Paragraph(
-                footer_text,
-                ParagraphStyle(
-                    'Footer',
-                    parent=normal_style,
-                    fontName=font_name,
-                    fontSize=8,
-                    textColor=colors.grey,
-                    alignment=TA_CENTER
-                )
-            )
-            story.append(footer)
-            
-            # ===== 12. BUILD PDF =====
-            doc.build(story)
-            
-        except ImportError as e:
-            QMessageBox.critical(self, "Lỗi", 
-                f"Thư viện ReportLab chưa được cài đặt hoặc lỗi font!\n"
-                f"Chi tiết: {str(e)}\n"
-                "Vui lòng cài đặt bằng lệnh: pip install reportlab")
-            raise
-        except Exception as e:
-            QMessageBox.critical(self, "Lỗi PDF", f"Lỗi khi tạo PDF: {str(e)}")
-            raise
-    def get_score_status(self, score):
-        """Xác định trạng thái dựa trên điểm"""
-        if score >= 90:
-            return "🟢 RẤT TỐT"
-        elif score >= 70:
-            return "🟡 KHÁ"
-        elif score >= 50:
-            return "🟠 TRUNG BÌNH"
-        elif score >= 30:
-            return "🔴 YẾU"
-        else:
-            return "⚫ RẤT YẾU"
+        # Thêm stretch trước để đẩy nút vào giữa
+        button_layout.addStretch()
 
-    def get_http_status(self, code):
-        """Xác định trạng thái HTTP code"""
-        if 200 <= code < 300:
-            return "✅ Thành công"
-        elif 300 <= code < 400:
-            return "🔄 Chuyển hướng"
-        elif 400 <= code < 500:
-            return "❌ Lỗi client"
-        elif 500 <= code < 600:
-            return "🔥 Lỗi server"
-        else:
-            return "❓ Không xác định"
+        button_layout = QHBoxLayout()
         
+        clear_btn = QPushButton("🗑️ Xóa kết quả")
+        clear_btn.setObjectName("secondaryButton")
+
+        clear_btn.clicked.connect(self.clear_basic_checks_results)
+        button_layout.addWidget(clear_btn)
+        clear_btn.setFixedWidth(120)  # Đặt chiều rộng cố định
+        clear_btn.setMinimumHeight(35)  # Đặt chiều cao
+        clear_btn.clicked.connect(self.clear_basic_checks_results)
+        button_layout.addWidget(clear_btn)
+
+         # Thêm stretch sau để đẩy nút vào giữa
+        button_layout.addStretch()
+        
+        layout.addWidget(button_container)
+
+        
+        
+        # Kết nối signals từ AdvancedScanPanel
+        if hasattr(self, 'advanced_panel'):
+            self.advanced_panel.scanBasicChecks.connect(lambda url: self.start_basic_scan(url, "common_vulns"))
+            self.advanced_panel.scanXSS.connect(lambda url: self.start_basic_scan(url, "xss"))
+            self.advanced_panel.scanOpenRedirect.connect(lambda url: self.start_basic_scan(url, "open_redirect"))
+            self.advanced_panel.scanDirectoryListing.connect(lambda url: self.start_basic_scan(url, "directory"))
+    
+        # Khởi tạo lưu trữ kết quả
+        self.basic_check_results = {}
+        
+        return widget
     def show_about(self):
         QMessageBox.about(self, "Giới thiệu",
             "<h2>Website Security Scanner Pro</h2>"
             "<p>Phiên bản: 1.0.0</p>"
             "<p>Công cụ quét bảo mật website chuyên nghiệp</p>"
             "<p>Phát triển với PyQt5</p>"
-            "<p>© 2024 - Website Security Scanner</p>")
+            "<p>© 2025 - Website Security Scanner</p>")
 
 def main():
     app = QApplication(sys.argv)
