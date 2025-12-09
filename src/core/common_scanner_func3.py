@@ -1,7 +1,6 @@
 # basic_check.py
 """
-Module thực hiện các kiểm tra bảo mật cơ bản cho website
-Dựa trên biểu đồ use case: Admin và User với các chức năng quét lỗi
+Module thực hiện các kiểm tra các lỗi phổ biến cho website
 """
 
 import requests
@@ -12,8 +11,8 @@ import time
 from typing import Dict, List, Tuple, Optional, Any
 
 
-class BasicSecurityScanner:
-    """Lớp thực hiện các kiểm tra bảo mật cơ bản"""
+class CommonScanner:
+    """Lớp thực hiện các kiểm tra bảo mật phổ biến"""
     
     def __init__(self, target_url: str, timeout: int = 10):
         """
@@ -901,10 +900,10 @@ if __name__ == "__main__":
     test_url = "http://testphp.vulnweb.com"
     
     print("="*80)
-    print("🚀 BẮT ĐẦU QUÉT BẢO MẬT WEBSITE")
+    print("🚀 BẮT ĐẦU QUÉT LỖI CƠ BẢN WEBSITE")
     print("="*80)
     
-    scanner = BasicSecurityScanner(test_url)
+    scanner = CommonScanner(test_url)
     results = scanner.scan_all()
     
     # In thống kê cuối cùng

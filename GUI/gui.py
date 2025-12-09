@@ -648,33 +648,7 @@ class WebsiteScannerApp(QMainWindow):
         
         return widget
     
-    # def clear_basic_checks_results(self):
-    #     """Xóa tất cả kết quả basic checks - PHƯƠNG THỨC CÒN THIẾU"""
-    #     # Kiểm tra xem có thuộc tính basic_check_results không
-    #     if not hasattr(self, 'basic_check_results'):
-    #         self.basic_check_results = {}
-        
-    #     # Xóa dữ liệu
-    #     self.basic_check_results.clear()
     
-    #     # Xóa nội dung text widgets nếu chúng tồn tại
-    #     if hasattr(self, 'common_vulns_text'):
-    #         self.common_vulns_text.clear()
-        
-    #     if hasattr(self, 'xss_text'):
-    #         self.xss_text.clear()
-        
-    #     if hasattr(self, 'open_redirect_text'):
-    #         self.open_redirect_text.clear()
-    
-    #     if hasattr(self, 'dir_listing_text'):
-    #         self.dir_listing_text.clear()
-        
-    #     # Reset advanced panel nếu có
-    #     if hasattr(self, 'advanced_panel'):
-    #         self.advanced_panel.clear_results()
-        
-    #     self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
     def clear_basic_checks_results(self):
         """Xóa tất cả kết quả basic checks"""
         # Khởi tạo nếu chưa có
@@ -737,7 +711,7 @@ class WebsiteScannerApp(QMainWindow):
     
         self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
     def start_basic_scan(self, url, scan_type):
-        """Bắt đầu quét nâng cao từ basic_check - PHƯƠNG THỨC CÒN THIẾU"""
+        """Bắt đầu quét nâng cao từ basic_check """
         if not url or not url.strip():
             QMessageBox.warning(self, "Lỗi", "Vui lòng nhập URL trước!")
             return
