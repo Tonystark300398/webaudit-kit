@@ -14,10 +14,10 @@ if src_dir not in sys.path:
     sys.path.insert(0, src_dir)
 
 # Bây giờ import được
-from core.basic_scanner_func2 import (
+from core.basic_security_service import (
     check_https, check_headers, check_directory_listing, check_server_version
 )
-from core.status_checker_func1 import check_status
+from core.status_service import check_status
 class Basic_scan_controller(QThread):
     """Thread để thực hiện quét website mà không block GUI"""
     scan_complete = pyqtSignal(dict)

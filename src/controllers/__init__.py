@@ -1,6 +1,6 @@
 """
 Controllers package
 """
-from .Basic_scan_controller import Basic_scan_controller
+from .status_controller import Basic_scan_controller
 
-__all__ = ['Basic_scan_controller']
+__all__ = ['status_controller']

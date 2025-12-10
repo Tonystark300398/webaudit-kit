@@ -3,9 +3,9 @@ import sys
 import os
 os.environ['QT_QPA_FONTDIR'] = 'C:/Windows/Fonts'
 # BẠN THIẾU các imports sau:
+from PyQt5.QtGui import *
 from PyQt5.QtWidgets import *  
 from PyQt5.QtCore import *       
-from PyQt5.QtGui import *
 import time
 import requests
 import subprocess
@@ -20,12 +20,13 @@ if src_dir not in sys.path:
 # Import từ cùng package GUI
 from gui.components.widgets import  MetricCard, SecurityCheckList, HeaderTable,ScanProgressBar, SecurityScoreProgress, InputPanel
 from gui.components.advanced_panel import AdvancedScanPanel
-from core.basic_scanner_func2 import check_headers,check_directory_listing,check_https,check_server_version
-from core.status_checker_func1 import check_status
-from controllers import Basic_scan_controller
+from core.basic_security_service import check_headers,check_directory_listing,check_https,check_server_version
+from core.status_service import check_status
+from controllers.vulnerability_controller import CommonScanner
+from ultis.report_generator import * 
 # Import BasicSecurityScanner
 try:
-    from core.common_scanner_func3 import CommonScanner
+    from src.core.vulnerability_service import CommonScanner
     BASIC_CHECK_AVAILABLE = True
 except ImportError as e:
     print(f"Warning: Cannot import BasicSecurityScanner: {e}")
@@ -251,7 +252,7 @@ class ScanThread(QThread):
         return warnings
 
 class BasicScanThread(QThread):
-    """Thread để thực hiện quét nâng cao từ basic_check.py"""
+    """Thread để thực hiện quét nâng cao từ vulnerability_service.py"""
     scan_complete = pyqtSignal(dict, str)  # results, scan_type
     scan_error = pyqtSignal(str, str)  # error, scan_type
     scan_progress = pyqtSignal(str, str)  # message, scan_type
@@ -271,7 +272,7 @@ class BasicScanThread(QThread):
             self.scan_progress.emit(f"Đang khởi tạo scanner...", self.scan_type)
             
             # Tạo scanner
-            self.scanner = Basic_scan_controller(self.url)
+            self.scanner = CommonScanner(self.url)
             
             if self.scan_type == "all":
                 self.scan_progress.emit("Đang quét tất cả tính năng...", self.scan_type)
@@ -1258,7 +1259,8 @@ class WebsiteScannerApp(QMainWindow):
                     file_type = 'txt'
                 
                 # Tạo ReportExporter và xuất file
-                exporter = (self.scan_results, self)
+                # exporter = (self.scan_results, self)
+                exporter = ReportExporter(self.scan_results, self)
                 success = exporter.export_report(file_path, file_type)
                 
                 if success:

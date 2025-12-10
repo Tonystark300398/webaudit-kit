@@ -4,8 +4,8 @@ Main package exports for Website Scanner
 # Import từ các sub-packages
 from .gui import WebsiteScannerApp
 from .controllers import Basic_scan_controller
-from .core.status_checker_func1 import check_status
-from .core.basic_scanner_func2 import (
+from .core.status_service import check_status
+from .core.basic_security_service import (
     check_https,
     check_headers,
     check_directory_listing,
