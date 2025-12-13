@@ -208,23 +208,23 @@ class ScanThread(QThread):
         recommendations = []
         
         if not https_check:
-            recommendations.append("🔸 Thiết lập HTTPS (SSL Certificate)")
+            recommendations.append("- Thiết lập HTTPS (SSL Certificate)")
         
         if headers:
             missing = [h for h, v in headers.items() if not v]
             for header in missing:
                 if header == "Strict-Transport-Security":
-                    recommendations.append(f"🔸 Thêm header: {header} (bảo vệ chuyển hướng HTTPS)")
+                    recommendations.append(f"- Thêm header: {header} (bảo vệ chuyển hướng HTTPS)")
                 elif header == "Content-Security-Policy":
-                    recommendations.append(f"🔸 Thêm header: {header} (chống XSS)")
+                    recommendations.append(f"- Thêm header: {header} (chống XSS)")
                 else:
-                    recommendations.append(f"🔸 Thêm header: {header}")
+                    recommendations.append(f"- Thêm header: {header}")
         
         if dirs:
-            recommendations.append("🔸 Tắt Directory Listing trong server config")
+            recommendations.append("- Tắt Directory Listing trong server config")
         
         if server and '/' in server:
-            recommendations.append("🔸 Ẩn server version trong cấu hình")
+            recommendations.append("- Ẩn server version trong cấu hình")
         
         return recommendations
     
@@ -233,21 +233,21 @@ class ScanThread(QThread):
         warnings = []
         
         if not https_check:
-            warnings.append("❌ Không dùng HTTPS — Dữ liệu truyền đi không được mã hóa.")
+            warnings.append("- Không dùng HTTPS — Dữ liệu truyền đi không được mã hóa.")
         
         if headers:
             for key, value in headers.items():
                 if value is None:
-                    warnings.append(f"❌ Thiếu Header bảo mật: {key}")
+                    warnings.append(f"- Thiếu Header bảo mật: {key}")
         
         if dirs:
-            warnings.append("⚠️ Directory Listing đang bật — Lộ cấu trúc thư mục và file nhạy cảm.")
+            warnings.append("- Directory Listing đang bật — Lộ cấu trúc thư mục và file nhạy cảm.")
         
         if server:
-            warnings.append(f"⚠️ Lộ phiên bản máy chủ ({server}) — Dễ bị dò CVE đúng phiên bản.")
+            warnings.append(f"- Lộ phiên bản máy chủ ({server}) — Dễ bị dò CVE đúng phiên bản.")
         
         if not warnings:
-            return ["🔐 Không phát hiện rủi ro nghiêm trọng."]
+            return ["- Không phát hiện rủi ro nghiêm trọng."]
         
         return warnings
 
@@ -1259,7 +1259,6 @@ class WebsiteScannerApp(QMainWindow):
                     file_type = 'txt'
                 
                 # Tạo ReportExporter và xuất file
-                # exporter = (self.scan_results, self)
                 exporter = ReportExporter(self.scan_results, self)
                 success = exporter.export_report(file_path, file_type)
                 

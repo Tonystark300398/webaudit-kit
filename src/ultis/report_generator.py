@@ -12,8 +12,18 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
-from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+
+# THÊM DÒNG NÀY để hỗ trợ Unicode
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+
+# Đăng ký font Unicode
+try:
+    pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+    font_name = 'STSong-Light'  # Font hỗ trợ Unicode
+except:
+    pass  # Nếu không được thì dùng font đã đăng ký
 
 
 class ReportExporter:
@@ -120,61 +130,115 @@ class ReportExporter:
             story.append(Paragraph(f"<b>URL:</b> {self.scan_results.get('url', 'N/A')}", normal_style))
             story.append(Spacer(1, 15))
             
-            # 3. Tổng quan
-            story.append(Paragraph("<b>TỔNG QUAN</b>", heading_style))
+            # 3. Tình trạng bảo mật website
+            story.append(Paragraph("<b>1.TÌNH TRẠNG BẢO MẬT WEBSITE</b>", heading_style))
+            description = Paragraph("<i>Website của bạn đang không an toàn</i>",ParagraphStyle(
+                    'Description',
+                    parent=normal_style,
+                    fontName=font_name,
+                    fontSize=12,
+                    textColor=colors.black,
+                    spaceAfter=10
+                )
+            )
+            story.append(description)
             
             # Tính điểm và trạng thái
             score = self.scan_results.get('score', 0)
             score_status = self._get_score_status(score)
             
-            # # Tạo table tổng quan
-            overview_data = [
-                ['Thông số', 'Giá trị', 'Trạng thái'],
-                ['Điểm bảo mật', f"{score}/100", score_status],
-                ['HTTPS', 'Có' if self.scan_results.get('https') else 'Không', 
-                 'ĐẠT' if self.scan_results.get('https') else 'KHÔNG ĐẠT'],
-                ['HTTP Code', str(self.scan_results.get('http_code', '---')), 
-                 self._get_http_status(self.scan_results.get('http_code', 0))],
-                ['Thời gian phản hồi', f"{self.scan_results.get('response_time', 0)}ms", 
-                 'Tốt' if self.scan_results.get('response_time', 1000) < 1000 else 'Chậm'],
-                ['Trạng thái', 'ONLINE' if self.scan_results.get('online') else 'OFFLINE', 
-                 'ĐẠT' if self.scan_results.get('online') else 'KHÔNG ĐẠT']
-            ]
+            # Tạo table tổng quan
+            overview_data = [# Header với giải thích ngắn
+            ['CHỈ SỐ KIỂM TRA', 'KẾT QUẢ', 'Ý NGHĨA / ĐÁNH GIÁ'],
+            
+            # 1. Điểm tổng quan - quan trọng nhất
+            ['ĐIỂM BẢO MẬT TỔNG THỂ',
+            f"{score}/100 điểm",
+            f"Mức độ an toàn: {score_status}"],
+            
+            # 2. HTTPS - tách rõ trạng thái và ý nghĩa
+            ['MÃ HÓA KẾT NỐI (HTTPS)',
+            'CÓ SSL/TLS' if self.scan_results.get('https') else 'CHƯA CÓ SSL/TLS',
+            'Dữ liệu được mã hóa' if self.scan_results.get('https') 
+            else 'Dữ liệu truyền dạng rõ, dễ bị đánh cắp'],
+            
+            # 3. HTTP Status - giải thích rõ hơn
+            ['MÃ PHẢN HỒI MÁY CHỦ',
+            f"HTTP {self.scan_results.get('http_code', '---')}",
+            f"{self._get_http_status(self.scan_results.get('http_code', 0))}"],
+            
+            # 4. Tốc độ - thêm ngưỡng so sánh
+            ['TỐC ĐỘ PHẢN HỒI',
+            f"{self.scan_results.get('response_time', 0)} ms",
+            'Nhanh (< 1000ms)' if self.scan_results.get('response_time', 1000) < 1000 
+            else 'Cần cải thiện (≥ 1000ms)'],
+            
+            # 5. Trạng thái truy cập
+            ['TRẠNG THÁI TRUY CẬP',
+            'TRUY CẬP ĐƯỢC' if self.scan_results.get('online') else 'KHÔNG TRUY CẬP ĐƯỢC',
+            'Website đang hoạt động bình thường' if self.scan_results.get('online')
+            else 'Website không phản hồi hoặc bị lỗi']
+        ]
             # Tạo table tổng quan - Phiên bản chuyên nghiệp
-            overview_table = Table(overview_data, colWidths=[2*inch, 2*inch, 1.5*inch])
+            overview_table = Table(overview_data, colWidths=[2.2*inch, 2.6*inch])
+
             overview_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4CAF50')),
+                # Header row - màu xanh đậm
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2E7D32')),  # Xanh đậm chuyên nghiệp
                 ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
                 ('FONTNAME', (0, 0), (-1, 0), font_name),
                 ('FONTSIZE', (0, 0), (-1, 0), 11),
                 ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+                ('FONTWEIGHT', (0, 0), (-1, 0), 'BOLD'),
+                
+                # Data rows
                 ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-                ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-                ('FONTSIZE', (0, 1), (-1, -1), 9),
+                ('GRID', (0, 0), (-1, -1), 1, colors.HexColor('#E0E0E0')),  # Xám nhẹ
+                ('FONTSIZE', (0, 1), (-1, -1), 10),  # Tăng lên 10 cho dễ đọc
                 ('FONTNAME', (0, 1), (-1, -1), font_name),
+                ('ALIGN', (0, 1), (0, -1), 'LEFT'),   # Cột 1 căn trái
+                ('ALIGN', (1, 1), (1, -1), 'LEFT'),   # Cột 2 căn trái
+                ('LEFTPADDING', (0, 0), (-1, -1), 8),  # Thêm padding
+                ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
+                
+                # Row background alternating
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), 
+                [colors.white, colors.HexColor('#F9F9F9')]),
             ]))
             
             story.append(overview_table)
             story.append(Spacer(1, 15))
             
             # 4. Security Headers
-            story.append(Paragraph("<b>SECURITY HEADERS</b>", heading_style))
+            story.append(Paragraph("<b>2.CẤU HÌNH BẢO MẬT MÁY CHỦ</b>", heading_style))
+            description = Paragraph("<i>Đây là các cài đặt giúp bảo vệ website khỏi các kiểu tấn công phổ biến</i>",ParagraphStyle(
+                    'Description',
+                    parent=normal_style,
+                    fontName=font_name,
+                    fontSize=12,
+                    textColor=colors.black,
+                    spaceAfter=10
+                )
+            )
+            story.append(description)
             
             headers = self.scan_results.get('headers', {})
             if headers:
                 headers_data = [['Header', 'Giá trị', 'Trạng thái']]
-                important_headers = ["Strict-Transport-Security", "X-Frame-Options", 
-                                   "X-Content-Type-Options", "Content-Security-Policy"]
+                important_headers = ["Strict-Transport-Security", "Frame-Options", 
+                                   "Content-Type-Options", "Content-Security-Policy"]
                 
                 for header in important_headers:
                     value = headers.get(header)
                     has_header = bool(value)
-                    display_value = value[:50] + "..." if value and len(value) > 50 else (value or "Thiếu")
-                    status = "ĐẠT" if has_header else "KHÔNG ĐẠT"
+                    display_value = value[:50] + "..." if value and len(value) > 50 else (value or "THIẾU")
+                    status = "CÓ" if has_header else "THIẾU"
                     headers_data.append([header, display_value, status])
                 
-                headers_table = Table(headers_data, colWidths=[2.5*inch, 2.5*inch, 0.8*inch])
+                headers_table = Table(headers_data, colWidths=[2*inch, 2*inch, 1*inch])
                 headers_table.setStyle(TableStyle([
                     ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2196F3')),
                     ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -196,12 +260,12 @@ class ReportExporter:
             story.append(Spacer(1, 15))
             
             # 5. Cảnh báo bảo mật
-            story.append(Paragraph("<b>CẢNH BÁO BẢO MẬT</b>", heading_style))
+            story.append(Paragraph("<b>3.CÁC VẤN ĐỀ BẢO MẬT CẦN SỬA</b>", heading_style))
             
             warnings = self.scan_results.get('warnings', [])
             if warnings:
                 for warning in warnings:
-                    warning_text = f"• {warning}"
+                    warning_text = f"{warning}"
                     warning_para = Paragraph(warning_text, ParagraphStyle(
                         'Warning',
                         parent=normal_style,
@@ -216,17 +280,19 @@ class ReportExporter:
             story.append(Spacer(1, 15))
             
             # 6. Đề xuất cải thiện
-            story.append(Paragraph("<b>ĐỀ XUẤT CẢI THIỆN</b>", heading_style))
+            story.append(Paragraph("<b>4.HƯỚNG DẪN KHẮC PHỤC TỪNG BƯỚC</b>", heading_style))
             
             recommendations = self.scan_results.get('recommendations', [])
             if recommendations:
                 for rec in recommendations:
-                    rec_para = Paragraph(f"• {rec}", ParagraphStyle(
+                    rec_para = Paragraph(f"{rec}", ParagraphStyle(
                         'Recommendation',
                         parent=normal_style,
                         fontName=font_name,
-                        textColor=colors.HexColor('#4CAF50'),
-                        leftIndent=15
+                        textColor=colors.HexColor('#2E7D32'),  # Xanh đậm chuyên nghiệp
+                        leftIndent=15,
+                        spaceBefore=3,
+                        spaceAfter=3
                     ))
                     story.append(rec_para)
             else:
@@ -235,7 +301,7 @@ class ReportExporter:
             story.append(Spacer(1, 15))
             
             # 7. Thông tin thêm
-            story.append(Paragraph("<b>THÔNG TIN THÊM</b>", heading_style))
+            story.append(Paragraph("<b>5.THÔNG TIN THÊM</b>", heading_style))
             
             server = self.scan_results.get('server', 'Không xác định')
             story.append(Paragraph(f"<b>Server:</b> {server}", normal_style))
@@ -312,7 +378,7 @@ class ReportExporter:
                     <p><strong>Điểm bảo mật:</strong> <span class="{'status-ok' if self.scan_results.get('score', 0) >= 70 else 'status-fail'}">{self.scan_results.get('score', 0)}/100</span></p>
                 </div>
                 
-                <h2>📊 TỔNG QUAN</h2>
+                <h2>TỔNG QUAN</h2>
                 <table>
                     <tr>
                         <th>Thông số</th>
@@ -346,7 +412,7 @@ class ReportExporter:
                     </tr>
                 </table>
                 
-                <h2>🛡️ SECURITY HEADERS</h2>
+                <h2>SECURITY HEADERS</h2>
                 <table>
                     <tr><th>Header</th><th>Giá trị</th><th>Trạng thái</th></tr>
         """
@@ -380,7 +446,7 @@ class ReportExporter:
         html += """
                 </div>
                 
-                <h2>💡 ĐỀ XUẤT CẢI THIỆN</h2>
+                <h2>ĐỀ XUẤT CẢI THIỆN</h2>
                 <ul>
         """
         
@@ -389,7 +455,7 @@ class ReportExporter:
             for rec in recommendations:
                 html += f"<li>{rec}</li>"
         else:
-            html += "<li>✓ Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.</li>"
+            html += "<li>Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.</li>"
         
         html += """
                 </ul>
@@ -481,16 +547,15 @@ class ReportExporter:
                 "C:/Windows/Fonts/arial.ttf",
                 "C:/Windows/Fonts/tahoma.ttf",
                 "C:/Windows/Fonts/times.ttf",
-                "C:/Windows/Fonts/segoeui.ttf",
-                "C:/Windows/Fonts/seguisym.ttf",  # Segoe UI Symbol (có icon)
-                "C:/Windows/Fonts/seguiemj.ttf",
             ]
             
             for font_path in font_paths:
                 if os.path.exists(font_path):
                     font_name = os.path.basename(font_path).split('.')[0]
+                    print(f"Đang dùng font: {font_name}")
                     pdfmetrics.registerFont(TTFont(font_name, font_path))
                     return font_name
+            print("Không tìm thấy font, dùng Helvetica")
         except:
             pass
         
@@ -512,12 +577,12 @@ class ReportExporter:
     def _get_http_status(self, code):
         """Xác định trạng thái HTTP code"""
         if 200 <= code < 300:
-            return "Thành công"
+            return "THÀNH CÔNG"
         elif 300 <= code < 400:
-            return "Chuyển hướng"
+            return "CHUYỂN HƯỚNG"
         elif 400 <= code < 500:
-            return "Lỗi client"
+            return "LỖI CLIENT"
         elif 500 <= code < 600:
-            return "Lỗi server"
+            return "LỖI SERVER"
         else:
-            return "Không xác định"
+            return "KHÔNG XÁC ĐỊNH"
