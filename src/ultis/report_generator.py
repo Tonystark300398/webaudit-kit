@@ -132,16 +132,6 @@ class ReportExporter:
             
             # 3. Tình trạng bảo mật website
             story.append(Paragraph("<b>1.TÌNH TRẠNG BẢO MẬT WEBSITE</b>", heading_style))
-            description = Paragraph("<i>Website của bạn đang không an toàn</i>",ParagraphStyle(
-                    'Description',
-                    parent=normal_style,
-                    fontName=font_name,
-                    fontSize=12,
-                    textColor=colors.black,
-                    spaceAfter=10
-                )
-            )
-            story.append(description)
             
             # Tính điểm và trạng thái
             score = self.scan_results.get('score', 0)
@@ -211,10 +201,9 @@ class ReportExporter:
             
             story.append(overview_table)
             story.append(Spacer(1, 15))
-            
             # 4. Security Headers
-            story.append(Paragraph("<b>2.CẤU HÌNH BẢO MẬT MÁY CHỦ</b>", heading_style))
-            description = Paragraph("<i>Đây là các cài đặt giúp bảo vệ website khỏi các kiểu tấn công phổ biến</i>",ParagraphStyle(
+            story.append(Paragraph("<b>2.CÀI ĐẶT BẢO MẬT WEBSITE</b>", heading_style))
+            description = Paragraph("<i>Các thiết lập này giúp bảo vệ website khỏi nhiều loại tấn công phổ biến</i>",ParagraphStyle(
                     'Description',
                     parent=normal_style,
                     fontName=font_name,
@@ -227,23 +216,32 @@ class ReportExporter:
             
             headers = self.scan_results.get('headers', {})
             if headers:
-                headers_data = [['Header', 'Giá trị', 'Trạng thái']]
-                important_headers = ["Strict-Transport-Security", "Frame-Options", 
-                                   "Content-Type-Options", "Content-Security-Policy"]
-                
-                for header in important_headers:
+                headers_data = [['Thiết lập', 'Tình trạng', 'Mức độ quan trọng']]
+                important_headers = {
+                    "Strict-Transport-Security": "Bảo vệ chuyển hướng HTTPS",
+                    "Frame-Options": "Chống clickjacking",
+                    "Content-Type-Options": "Chống MIME sniffing", 
+                    "Content-Security-Policy": "Chống tấn công XSS"
+                }
+                for header, description_vn in important_headers.items():
                     value = headers.get(header)
                     has_header = bool(value)
-                    display_value = value[:50] + "..." if value and len(value) > 50 else (value or "THIẾU")
-                    status = "CÓ" if has_header else "THIẾU"
-                    headers_data.append([header, display_value, status])
+                    status = "Đã cài đặt" if has_header else "Chưa cài đặt"
+                    priority = "Cao" if not has_header else "Đã an toàn"
+                if has_header and value:
+                    display_info = f"{description_vn} (Đã cấu hình)"
+                else:
+                    display_info = description_vn
+                        
+                headers_data.append([display_info, status, priority])
                 
-                headers_table = Table(headers_data, colWidths=[2*inch, 2*inch, 1*inch])
+               
+                headers_table = Table(headers_data, colWidths=[2.5*inch, 1.8*inch, 1.5*inch])
                 headers_table.setStyle(TableStyle([
-                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2196F3')),
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#21B1F3")),
                     ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
                     ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                    ('ALIGN', (2, 1), (2, -1), 'CENTER'),
+                    ('ALIGN', (1, 1), (2, -1), 'CENTER'),
                     ('FONTNAME', (0, 0), (-1, 0), font_name),
                     ('FONTSIZE', (0, 0), (-1, 0), 10),
                     ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
@@ -254,9 +252,62 @@ class ReportExporter:
                     ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
                 ]))
                 story.append(headers_table)
+                # Thêm chú thích đơn giản
+                story.append(Spacer(1, 10))
+                note_style = ParagraphStyle(
+                    'NoteStyle',
+                    parent=normal_style,
+                    fontName=font_name,
+                    fontSize=10,
+                    textColor=colors.grey,
+                    spaceAfter=5
+                )
+                story.append(Paragraph("<b>THÔNG TIN CHI TIẾT CHO KỸ THUẬT</b>", 
+                    ParagraphStyle(
+                        'TechHeading',
+                        parent=heading_style,
+                        fontName=font_name,
+                        fontSize=11,
+                        textColor=colors.HexColor("#FF9822"),
+                        spaceAfter=5
+                    )
+                ))
+                tech_note = Paragraph(
+                    "<i>Dưới đây là thông tin kỹ thuật chi tiết để hỗ trợ việc khắc phục:</i>",
+                    note_style
+                )
+                story.append(tech_note)
+                
+                # Tạo bảng chi tiết kỹ thuật
+                tech_data = [['Header', 'Giá trị hiện tại', 'Khuyến nghị']]
+                
+                for header in important_headers.keys():
+                    value = headers.get(header)
+                    current_value = value[:60] + "..." if value and len(value) > 60 else (value or "Không có")
+                    # Khuyến nghị tương ứng
+                    recommendations = {
+                        "Strict-Transport-Security": "Strict-Transport-Security: max-age=31536000",
+                        "Frame-Options": "X-Frame-Options: DENY",
+                        "Content-Type-Options": "X-Content-Type-Options: nosniff",
+                        "Content-Security-Policy": "Content-Security-Policy: default-src 'self'"
+                    }
+                    tech_data.append([header, current_value, recommendations.get(header, "")])
+                tech_table = Table(tech_data, colWidths=[2.5*inch, 1.5*inch, 2.5*inch])
+                tech_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#FF9800')),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                    ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                    ('FONTNAME', (0, 0), (-1, 0), font_name),
+                    ('FONTSIZE', (0, 0), (-1, 0), 9),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#FFF3E0')),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.HexColor('#FFCC80')),
+                    ('FONTSIZE', (0, 1), (-1, -1), 8),
+                    ('FONTNAME', (0, 1), (-1, -1), font_name),
+                ]))
+                story.append(tech_table)
             else:
-                story.append(Paragraph("Không có thông tin headers", normal_style))
-            
+                story.append(Paragraph("Không thể kiểm tra thông tin bảo mật headers", normal_style))
+
             story.append(Spacer(1, 15))
             
             # 5. Cảnh báo bảo mật
@@ -280,41 +331,179 @@ class ReportExporter:
             story.append(Spacer(1, 15))
             
             # 6. Đề xuất cải thiện
-            story.append(Paragraph("<b>4.HƯỚNG DẪN KHẮC PHỤC TỪNG BƯỚC</b>", heading_style))
-            
-            recommendations = self.scan_results.get('recommendations', [])
-            if recommendations:
-                for rec in recommendations:
-                    rec_para = Paragraph(f"{rec}", ParagraphStyle(
-                        'Recommendation',
+            story.append(Paragraph("<b>4.CÁC VẤN ĐỀ CẦN KHẮC PHỤC NGAY</b>", heading_style))
+            description = Paragraph("<i>Các điểm yếu này cần được sửa chữa sớm để đảm bảo an toàn cho website và dữ liệu khách hàng</i>", 
+                ParagraphStyle(
+                    'Description',
+                    parent=normal_style,
+                    fontName=font_name,
+                    fontSize=12,
+                    textColor=colors.black,
+                    spaceAfter=10
+                )
+            )
+            story.append(description)
+            if warnings:
+                # Phân loại cảnh báo theo mức độ nghiêm trọng
+                high_priority = []
+                medium_priority = []
+                
+                for warning in warnings:
+                    warning_lower = warning.lower()
+                    # Phân loại dựa trên từ khóa
+                    if any(keyword in warning_lower for keyword in ['https', 'ssl', 'tls', 'mã hóa', 'đánh cắp', 'lộ dữ liệu']):
+                        high_priority.append(("Cao", warning))
+                    elif any(keyword in warning_lower for keyword in ['directory', 'thư mục', 'phiên bản', 'server', 'cve']):
+                        high_priority.append(("Cao", warning))
+                    elif any(keyword in warning_lower for keyword in ['header', 'frame', 'content', 'policy']):
+                        medium_priority.append(("Trung bình", warning))
+                    else:
+                        medium_priority.append(("Trung bình", warning))
+            all_warnings = high_priority + medium_priority
+            # Tạo bảng đơn giản nhưng chi tiết
+            if all_warnings:
+                warnings_data = [['Mức độ', 'Vấn đề bảo mật', 'Khuyến nghị']]
+                
+                # Xử lý từng loại cảnh báo
+                for priority, warning in all_warnings:
+                    if 'Strict-Transport-Security' in warning:
+                        issue = "Thiếu HSTS header"
+                        solution = "Thêm Strict-Transport-Security"
+                    elif 'Frame-Options' in warning:
+                        issue = "Thiếu X-Frame-Options"
+                        solution = "Thêm X-Frame-Options: DENY"
+                    elif 'Content-Type-Options' in warning:
+                        issue = "Thiếu X-Content-Type-Options"
+                        solution = "Thêm X-Content-Type-Options: nosniff"
+                    elif 'Content-Security-Policy' in warning:
+                        issue = "Thiếu CSP header"
+                        solution = "Thêm Content-Security-Policy"
+                    elif 'HTTPS' in warning:
+                        issue = "Chưa có HTTPS"
+                        solution = "Cài đặt SSL Certificate"
+                    elif 'Directory' in warning:
+                        issue = "Directory listing đang bật"
+                        solution = "Tắt trong cấu hình server"
+                    elif 'phiên bản' in warning or 'server' in warning.lower():
+                        issue = "Lộ phiên bản server"
+                        solution = "Ẩn trong cấu hình"
+                    else:
+                        issue = warning
+                        solution = "Kiểm tra và sửa"
+                    # Chỉ thêm vào bảng nếu chưa có issue tương tự
+                    if not any(issue in row[1] for row in warnings_data[1:]):
+                        warnings_data.append([priority, issue, solution])
+                
+                warnings_table = Table(warnings_data, colWidths=[1.2*inch, 2.8*inch, 2.5*inch])
+                warnings_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#D32F2F')),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                    ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+                    ('ALIGN', (0, 1), (0, -1), 'CENTER'),
+                    ('ALIGN', (1, 1), (2, -1), 'LEFT'),
+                    ('FONTNAME', (0, 0), (-1, 0), font_name),
+                    ('FONTSIZE', (0, 0), (-1, 0), 10),
+                    ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.white),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.lightgrey),
+                    ('FONTSIZE', (0, 1), (-1, -1), 9),
+                    ('FONTNAME', (0, 1), (-1, -1), font_name),
+                    ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f9f9f9')]),
+                ]))
+                story.append(warnings_table)
+                if high_priority:
+                    urgent_note = Paragraph(
+                        f"<b>Ưu tiên cao:</b> Có {len(high_priority)} vấn đề cần khắc phục <b>ngay trong tuần này</b>",
+                        ParagraphStyle(
+                            'UrgentNote',
+                            parent=normal_style,
+                            fontName=font_name,
+                            fontSize=11,
+                            textColor=colors.red,
+                            spaceAfter=5
+                        )
+                    )
+                    story.append(urgent_note)
+                # THÊM PHẦN: Hướng dẫn kỹ thuật chi tiết
+                story.append(Paragraph("<b>HƯỚNG DẪN KỸ THUẬT CHI TIẾT</b>", 
+                    ParagraphStyle(
+                        'TechGuideHeading',
+                        parent=heading_style,
+                        fontName=font_name,
+                        fontSize=11,
+                        textColor=colors.HexColor('#388E3C'),
+                        spaceAfter=5
+                    )
+                ))
+                tech_guide_note = Paragraph(
+                    "<i>Chi tiết kỹ thuật để hỗ trợ đội phát triển khắc phục:</i>",
+                    ParagraphStyle(
+                        'TechNote',
                         parent=normal_style,
                         fontName=font_name,
-                        textColor=colors.HexColor('#2E7D32'),  # Xanh đậm chuyên nghiệp
-                        leftIndent=15,
-                        spaceBefore=3,
-                        spaceAfter=3
-                    ))
-                    story.append(rec_para)
+                        fontSize=10,
+                        textColor=colors.grey,
+                        spaceAfter=10
+                    )
+                )
+                story.append(tech_guide_note)
+                # Hiển thị chi tiết kỹ thuật gốc
+                tech_data = [['Vấn đề kỹ thuật', 'Giải pháp đề xuất']]
+                
+                for warning in warnings:
+                    # Gợi ý giải pháp dựa trên loại cảnh báo
+                    solution = "Cần kiểm tra và khắc phục"
+                    
+                    if 'HTTPS' in warning:
+                        solution = "1. Mua/ cài SSL certificate\n2. Cấu hình redirect HTTP → HTTPS\n3. Test trên SSL Labs"
+                    elif 'Header' in warning:
+                        solution = "Thêm header bảo mật tương ứng trong cấu hình server"
+                    elif 'Directory' in warning:
+                        solution = "Tắt Directory Listing trong cấu hình nginx/apache"
+                    elif 'phiên bản' in warning:
+                        solution = "Ẩn server version trong cấu hình server"
+                    
+                    tech_data.append([warning, solution])
+                tech_guide_table = Table(tech_data, colWidths=[4.3*inch, 3.3*inch])
+                tech_guide_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4CAF50')),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                    ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+                    ('ALIGN', (0, 1), (-1, -1), 'LEFT'),
+                    ('VALIGN', (0, 1), (-1, -1), 'TOP'),
+                    ('FONTNAME', (0, 0), (-1, 0), font_name),
+                    ('FONTSIZE', (0, 0), (-1, 0), 9),
+                    ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#E8F5E9')),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.HexColor('#A5D6A7')),
+                    ('FONTSIZE', (0, 1), (-1, -1), 8),
+                    ('FONTNAME', (0, 1), (-1, -1), font_name),
+                    ('LEFTPADDING', (0, 1), (-1, -1), 5),
+                    ('RIGHTPADDING', (0, 1), (-1, -1), 5),
+                ]))
+                story.append(tech_guide_table)
             else:
-                story.append(Paragraph("Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.", normal_style))
-            
+                story.append(Paragraph("Không phát hiện vấn đề bảo mật nghiêm trọng nào.", 
+                    ParagraphStyle(
+                        'SafeStatus',
+                        parent=normal_style,
+                        fontName=font_name,
+                        textColor=colors.HexColor('#388E3C'),
+                        alignment=1  # Center alignment
+                    )
+                ))
             story.append(Spacer(1, 15))
-            
-            # 7. Thông tin thêm
-            story.append(Paragraph("<b>5.THÔNG TIN THÊM</b>", heading_style))
-            
-            server = self.scan_results.get('server', 'Không xác định')
-            story.append(Paragraph(f"<b>Server:</b> {server}", normal_style))
-            
-            dirs = self.scan_results.get('directory_listing', [])
-            if dirs:
-                story.append(Paragraph(f"<b>Directory Listing:</b> Phát hiện {len(dirs)} thư mục", normal_style))
-            else:
-                story.append(Paragraph("<b>Directory Listing:</b> Không phát hiện", normal_style))
-            
+            story.append(Paragraph("<b>Báo cáo này mang tính đánh giá sơ bộ, không thay thế pentest chuyên sâu</b>", 
+                    ParagraphStyle(
+                        'TechGuideHeading',
+                        parent=heading_style,
+                        fontName=font_name,
+                        fontSize=11,
+                        textColor=colors.HexColor("#050F06"),
+                        spaceAfter=5
+                    )
+                ))
             # 8. Footer
-            story.append(Spacer(1, 25))
-            footer_text = f"Báo cáo được tạo bởi Security Scanner Pro • Trang 1/1 • {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}"
+            footer_text = f"Báo cáo được tạo bởi Stark Solution VietNam • Trang 1/1 • {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}"
             footer = Paragraph(
                 footer_text,
                 ParagraphStyle(
