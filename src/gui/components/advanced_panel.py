@@ -10,7 +10,7 @@ class AdvancedScanPanel(QGroupBox):
     scanDirectoryListing = pyqtSignal(str)  # Signal để quét Directory Listing
     
     def __init__(self):
-        super().__init__("🔍 QUÉT NÂNG CAO")
+        super().__init__("QUÉT NÂNG CAO")
         self.init_ui()
         self.setup_connections()
     
@@ -35,19 +35,23 @@ class AdvancedScanPanel(QGroupBox):
         grid_layout.setSpacing(10)
         
         # 1. Quét lỗi phổ biến
-        self.common_vulns_btn = self.create_simple_button("🔄 Lỗi phổ biến", "#4CAF50")
+        # self.common_vulns_btn = self.create_simple_button("🔄 Lỗi phổ biến", "#4CAF50")
+        self.common_vulns_btn = self.create_simple_button("🔄 Lỗi phổ biến", "#2563eb")
         grid_layout.addWidget(self.common_vulns_btn, 0, 0)
         
         # 2. Lỗi XSS cơ bản
-        self.xss_btn = self.create_simple_button("🎯 XSS cơ bản", "#FF9800")
+        # self.xss_btn = self.create_simple_button("🎯 XSS cơ bản", "#FF9800")
+        self.xss_btn = self.create_simple_button("🎯 XSS cơ bản", "#2563eb")
         grid_layout.addWidget(self.xss_btn, 0, 1)
         
         # 3. Lỗi Open Redirect
-        self.open_redirect_btn = self.create_simple_button("🔀 Open Redirect", "#2196F3")
+        self.open_redirect_btn = self.create_simple_button("🔀 Open Redirect", "#2563eb")
+        # self.open_redirect_btn = self.create_simple_button("🔀 Open Redirect", "#2196F3")
         grid_layout.addWidget(self.open_redirect_btn, 1, 0)
         
         # 4. Liệt kê thư mục
-        self.dir_listing_btn = self.create_simple_button("📁 Directory Listing", "#9C27B0")
+        self.dir_listing_btn = self.create_simple_button("📁 Directory Listing", "#2563eb")  
+        # self.dir_listing_btn = self.create_simple_button("📁 Directory Listing", "#9C27B0")
         grid_layout.addWidget(self.dir_listing_btn, 1, 1)
         
         layout.addLayout(grid_layout)
@@ -69,24 +73,46 @@ class AdvancedScanPanel(QGroupBox):
         button.setCursor(Qt.PointingHandCursor)
         
         # Style đơn giản
+        # button.setStyleSheet(f"""
+        # QPushButton#simpleScanBtn {{
+        #     background-color: rgba(255, 255, 255, 0.05);
+        #     border: 1px solid #4a5568;
+        #     border-radius: 6px;
+        #     color: {color};
+        #     font-weight: 600;
+        #     font-size: 11px;
+        #     padding: 8px;
+        # }}
+        # QPushButton#simpleScanBtn:hover {{
+        #     background-color: {color}20;
+        #     border: 1px solid {color};
+        # }}
+        # QPushButton#simpleScanBtn:disabled {{
+        #     background-color: #2d3748;
+        #     border: 1px solid #4a5568;
+        #     color: #718096;
+        # }}
+        # """)
         button.setStyleSheet(f"""
         QPushButton#simpleScanBtn {{
-            background-color: rgba(255, 255, 255, 0.05);
-            border: 1px solid #4a5568;
+            background-color: #ffffff;
+            border: 1px solid #e2e8f0;
             border-radius: 6px;
-            color: {color};
+            color: #0f172a;
             font-weight: 600;
             font-size: 11px;
             padding: 8px;
+            text-align: center;
         }}
         QPushButton#simpleScanBtn:hover {{
-            background-color: {color}20;
+            background-color: {color};
+            color: #ffffff;
             border: 1px solid {color};
         }}
         QPushButton#simpleScanBtn:disabled {{
-            background-color: #2d3748;
-            border: 1px solid #4a5568;
-            color: #718096;
+            background-color: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            color: #94a3b8;
         }}
         """)
         
@@ -210,28 +236,81 @@ class AdvancedScanPanel(QGroupBox):
         self.open_redirect_btn.setText("🔀 Open Redirect")
         self.dir_listing_btn.setText("📁 Directory Listing")
     
+    # def get_simple_styles(self):
+    #     """Lấy stylesheet đơn giản"""
+    #     return """
+    #     /* AdvancedScanPanel - Simple Version */
+    #     #advancedScanPanel {
+    #         background: rgba(13, 27, 49, 0.95);
+    #         border: 2px solid #1e3a5f;
+    #         border-radius: 10px;
+    #         color: #e2e8f0;
+    #         font-weight: 600;
+    #         margin-top: 5px;
+    #     }
+        
+    #     #advancedScanPanel::title {
+    #         subcontrol-origin: margin;
+    #         subcontrol-position: top center;
+    #         padding: 0px 10px;
+    #         background-color: #1e3a5f;
+    #         color: #00e5ff;
+    #         border-top-left-radius: 8px;
+    #         border-top-right-radius: 8px;
+    #         font-size: 13px;
+    #         font-weight: bold;
+    #     }
+    #     """
+    # def get_simple_styles(self):
+    #     """Lấy stylesheet đơn giản"""
+    #     return """
+    #     /* AdvancedScanPanel - Professional Version */
+    #     #advancedScanPanel {
+    #         background: #f8fafc;
+    #         border: 1px solid #e2e8f0;
+    #         border-radius: 8px;
+    #         color: #0f172a;
+    #         font-weight: 600;
+    #         margin-top: 5px;
+    #         padding-top: 30px;
+    #     }
+        
+    #     #advancedScanPanel::title {
+    #         subcontrol-origin: margin;
+    #         subcontrol-position: top center;
+    #         padding: 0px 10px;
+    #         background-color: #2563eb;
+    #         color: #ffffff;
+    #         border-top-left-radius: 6px;
+    #         border-top-right-radius: 6px;
+    #         font-size: 12px;
+    #         font-weight: bold;
+    #         margin-top: -8px;
+    #     }
+    #     """
     def get_simple_styles(self):
         """Lấy stylesheet đơn giản"""
         return """
         /* AdvancedScanPanel - Simple Version */
         #advancedScanPanel {
-            background: rgba(13, 27, 49, 0.95);
-            border: 2px solid #1e3a5f;
+            background: #f8fafc;
+            border: 2px solid #e2e8f0;
             border-radius: 10px;
-            color: #e2e8f0;
+            color: #0f172a;
             font-weight: 600;
-            margin-top: 5px;
+            margin-top: 10px;
         }
         
         #advancedScanPanel::title {
-            subcontrol-origin: margin;
-            subcontrol-position: top center;
-            padding: 0px 10px;
+            subcontrol-origin: padding;
+            subcontrol-position: top left;
+            left: 10px;
+            top: -8px;
+            padding: 2px 10px;
             background-color: #1e3a5f;
             color: #00e5ff;
-            border-top-left-radius: 8px;
-            border-top-right-radius: 8px;
-            font-size: 13px;
+            border-radius: 5px;
+            font-size: 12px;
             font-weight: bold;
         }
         """

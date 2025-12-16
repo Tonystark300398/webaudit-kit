@@ -316,9 +316,8 @@ class WebsiteScannerApp(QMainWindow):
         QApplication.setFont(font)
         
         # ===== CẤU HÌNH CỬA SỔ =====
-        self.setWindowTitle("🛡️ SECURITY SCANNER PRO v1.0 | Website Vulnerability Assessment")
+        self.setWindowTitle("🛡️ CYBER SECURITY SCANNER v1.0 | Website Vulnerability Assessment")
         self.setGeometry(100, 100, 1000, 700)
-        # self.setStyleSheet(get_security_theme())
         
         # ===== WIDGET TRUNG TÂM =====
         central_widget = QWidget()
@@ -356,75 +355,125 @@ class WebsiteScannerApp(QMainWindow):
         self.tab_widget.setObjectName("tabWidget")
         self.tab_widget.tabBar().setObjectName("customTabBar")
         self.tab_widget.setStyleSheet("""
-            /* Tab Widget */
+            /* ===== TINH TẾ - IRON MAN INSPIRED ===== */
+            
+            /* Tab Widget Pane */
             QTabWidget::pane {
-                border: 2px solid #1e3a5f;
-                background: rgba(13, 27, 49, 0.95);
-                border-radius: 10px;
-                margin-top: 5px;
+                border: 1px solid #e0e0e0;
+                background: #f8f9fa;
+                border-radius: 8px;
+                margin-top: 3px;
             }
-             /* Tab Bar */
+            
+            /* Tab Bar */
             QTabBar#customTabBar {
                 background: transparent;
-                spacing: 1px;
+                spacing: 0;
             }
-            /* Individual Tabs */
+            
+            /* Normal Tab - Màu trung tính với viền tinh tế */
             QTabBar#customTabBar::tab {
-                background-color: #1e3a5f;
-                color: #90caf9;
-                padding: 3px 8px;          /* Rất nhỏ: 3px 8px */
+                background: #ffffff;
+                color: #5a5a5a;
+                padding: 8px 16px;
                 margin-right: 1px;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
-                font-size: 8px;            /* Rất nhỏ: 8px */
+                font-size: 11px;
                 font-weight: 500;
-                text-transform: uppercase;
-                letter-spacing: 0.2px;
-                min-width: 60px;           /* Đặt chiều rộng tối thiểu */
-                min-height: 20px;          /* Đặt chiều cao tối thiểu */
+                min-width: 85px;
+                min-height: 28px;
+                border: 1px solid #e0e0e0;
+                border-bottom: none;
             }
-            /* Selected Tab */
+            
+            /* Selected Tab - Iron Man Red nhẹ nhàng */
             QTabBar#customTabBar::tab:selected {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 #1565c0, stop:1 #0d47a1);
-                color: white;
-                border-bottom: 2px solid #00e5ff;
+                background: #ffffff;
+                color: #d32f2f;  /* Màu đỏ Iron Man nhưng nhẹ hơn */
                 font-weight: 600;
-                font-size: 8.5px;          /* Hơi lớn hơn một chút khi chọn */
+                font-size: 11px;
+                border: 1px solid #d32f2f;
+                border-bottom: 2px solid #ffffff;
+                border-top: 2px solid #d32f2f;
+                
+                /* Hiệu ứng nhẹ */
+                box-shadow: 0 -2px 0 #d32f2f;
+                margin-top: -1px;
             }
-            /* Hover Tab */
+            
+            /* Hover Tab - Gold highlight nhẹ */
             QTabBar#customTabBar::tab:hover {
-                background-color: #283593;
-                color: #e3f2fd;
+                background: #fff8e1;  /* Màu vàng nhạt */
+                color: #b26500;       /* Màu vàng đậm hơn */
+                border: 1px solid #ffb300;
+                border-bottom: none;
+            }
+            
+            /* Active Tab (when clicked) */
+            QTabBar#customTabBar::tab:pressed {
+                background: #ffebee;  /* Màu đỏ nhạt */
+                color: #c62828;
             }
             
             /* Disabled Tab */
             QTabBar#customTabBar::tab:disabled {
-                background-color: #546e7a;
-                color: #b0bec5;
+                background-color: #f5f5f5;
+                color: #9e9e9e;
+                border: 1px solid #e0e0e0;
+            }
+            
+            /* Leftmost Tab */
+            QTabBar#customTabBar::tab:first {
+                margin-left: 2px;
+            }
+            
+            /* Rightmost Tab */
+            QTabBar#customTabBar::tab:last {
+                margin-right: 2px;
+            }
+            
+            /* Tab Bar Alignment */
+            QTabWidget::tab-bar {
+                alignment: left;
+                left: 5px;
+            }
+            
+            /* Scroll Buttons */
+            QTabBar#customTabBar QToolButton {
+                background: #ffffff;
+                border: 1px solid #e0e0e0;
+                border-radius: 3px;
+                color: #5a5a5a;
+            }
+            
+            QTabBar#customTabBar QToolButton:hover {
+                background: #fff8e1;
+                border: 1px solid #ffb300;
+                color: #b26500;
             }
         """)
         self.input_panel.url_input.textChanged.connect(self.on_url_changed)
 
         # Tab 1: Tổng quan
         self.overview_tab = self.create_overview_tab()
-        self.tab_widget.addTab(self.overview_tab, "📊 Tổng quan")
+        self.tab_widget.addTab(self.overview_tab, "Tổng quan")
         
         # Tab 2: Bảo mật
         self.security_tab = self.create_security_tab()
-        self.tab_widget.addTab(self.security_tab, "🛡️ Bảo mật")
+        self.tab_widget.addTab(self.security_tab, "Bảo mật")
         
         # Tab 3: So sánh
         self.comparison_tab = self.create_comparison_tab()
-        self.tab_widget.addTab(self.comparison_tab, "📈 So sánh")
+        self.tab_widget.addTab(self.comparison_tab, "So sánh")
         
         # Tab 4: Chi tiết
         self.details_tab = self.create_details_tab()
-        self.tab_widget.addTab(self.details_tab, "🔍 Chi tiết")
+        self.tab_widget.addTab(self.details_tab, "Chi tiết")
 
         # Tab 5: Basic Checks (Quét nâng cao)
         self.basic_checks_tab = self.create_basic_checks_tab()
-        self.tab_widget.addTab(self.basic_checks_tab, "🛠️ Basic Checks")
+        self.tab_widget.addTab(self.basic_checks_tab, "Phổ biến")
         
         main_layout.addWidget(self.tab_widget)
         
@@ -469,7 +518,7 @@ class WebsiteScannerApp(QMainWindow):
         layout.addLayout(metrics_grid)
         
         # ===== STATUS INFORMATION =====
-        status_group = QGroupBox("📡 THÔNG TIN TRẠNG THÁI")
+        status_group = QGroupBox("THÔNG TIN TRẠNG THÁI")
         status_group.setMaximumHeight(150)
         status_layout = QFormLayout()
         status_layout.setVerticalSpacing(8)
@@ -482,12 +531,12 @@ class WebsiteScannerApp(QMainWindow):
         self.status_explanation.setWordWrap(True)
 
         label_style = """
-            QLabel {
-                color: #e3f2fd !important;
-                font-size: 12px;
-                font-weight: 500;
-                background: transparent;
-            }
+        QLabel {
+            color: #263238;      /* Blue Grey 900 */
+            font-size: 12px;
+            font-weight: 500;
+            background: transparent;
+        }
         """
         self.url_label.setStyleSheet(label_style)
         self.online_label.setStyleSheet(label_style)
@@ -507,7 +556,7 @@ class WebsiteScannerApp(QMainWindow):
         layout.addSpacing(20)
         
         # ===== SECURITY CHECKS =====
-        checks_group = QGroupBox("✅ KIỂM TRA BẢO MẬT")
+        checks_group = QGroupBox("KIỂM TRA BẢO MẬT")
         checks_group.setMaximumHeight(150)
         
         self.security_checks = SecurityCheckList()
@@ -525,7 +574,7 @@ class WebsiteScannerApp(QMainWindow):
         layout = QVBoxLayout(widget)
         
         # ===== HEADERS TABLE =====
-        headers_group = QGroupBox("🛡️ SECURITY HEADERS")
+        headers_group = QGroupBox("SECURITY HEADERS")
         headers_layout = QVBoxLayout()
         
         self.headers_table = HeaderTable()
@@ -1340,7 +1389,7 @@ class WebsiteScannerApp(QMainWindow):
         layout.addWidget(self.advanced_panel)
         
         # ===== KẾT QUẢ QUÉT =====
-        results_group = QGroupBox("📊 KẾT QUẢ QUÉT")
+        results_group = QGroupBox("KẾT QUẢ QUÉT")
         results_layout = QVBoxLayout()
     
         # Chỉ cần 1 text edit cho tất cả kết quả
