@@ -60,16 +60,28 @@ class Basic_scan_controller(QThread):
             )
             
             # ===== SECURITY CHECKS =====
+            # security_checks = {
+            #     'https': https_check,
+            #     'hsts': bool(headers.get('Strict-Transport-Security') if headers else False),
+            #     'xframe': bool(headers.get('X-Frame-Options') if headers else False),
+            #     'xcontent': bool(headers.get('X-Content-Type-Options') if headers else False),
+            #     'csp': bool(headers.get('Content-Security-Policy') if headers else False),
+            #     'directory': not bool(dirs),
+            #     'server': not bool(server)
+            # }
             security_checks = {
-                'https': https_check,
-                'hsts': bool(headers.get('Strict-Transport-Security') if headers else False),
-                'xframe': bool(headers.get('X-Frame-Options') if headers else False),
-                'xcontent': bool(headers.get('X-Content-Type-Options') if headers else False),
-                'csp': bool(headers.get('Content-Security-Policy') if headers else False),
-                'directory': not bool(dirs),
-                'server': not bool(server)
-            }
-            
+                    'https': https_check,
+                    'hsts': bool(headers.get('Strict-Transport-Security') if headers else False),
+                    'xframe': bool(headers.get('X-Frame-Options') if headers else False),
+                    'xcontent': bool(headers.get('X-Content-Type-Options') if headers else False),
+                    'csp': bool(headers.get('Content-Security-Policy') if headers else False),
+                    'referrer': bool(headers.get('Referrer-Policy') if headers else False),
+                    'permissions': bool(headers.get('Permissions-Policy') if headers else False),
+                    'xxss': bool(headers.get('X-XSS-Protection') if headers else False),
+                    'coop': bool(headers.get('Cross-Origin-Opener-Policy') if headers else False),
+                    'directory': not bool(dirs),
+                    'server': not bool(server)
+                }
             # ===== PREPARE RESULTS =====
             results = {
                 'url': normalized_url,
@@ -149,21 +161,31 @@ class Basic_scan_controller(QThread):
         total_points = 0
         achieved_points = 0
         
-        # 1. HTTPS (30 điểm)
-        total_points += 30
+        # 1. HTTPS (25 điểm)
+        total_points += 25
         if https_check:
-            achieved_points += 30
+            achieved_points += 25
         
-        # 2. Security Headers (40 điểm - 10 điểm/header)
-        total_points += 40
+        # 2. Security Headers (50 điểm - tăng từ 40 điểm)
+        # Cấu trúc: 8 header = 50 điểm => ~6.25 điểm/header
+        total_points += 50
         header_points = 0
         if headers:
-            important_headers = ["Strict-Transport-Security", "X-Frame-Options", 
-                               "X-Content-Type-Options", "Content-Security-Policy"]
-            
+            # important_headers = ["Strict-Transport-Security", "X-Frame-Options", 
+            #                    "X-Content-Type-Options", "Content-Security-Policy"]
+            important_headers = [
+                    "Strict-Transport-Security", 
+                    "X-Frame-Options", 
+                    "X-Content-Type-Options", 
+                    "Content-Security-Policy",
+                    "Referrer-Policy",
+                    "Permissions-Policy",
+                    "X-XSS-Protection",
+                    "Cross-Origin-Opener-Policy"
+                    ]
             for header in important_headers:
                 if headers.get(header):
-                    header_points += 10
+                    header_points += 6.25
         
         achieved_points += header_points
         
@@ -173,14 +195,14 @@ class Basic_scan_controller(QThread):
             achieved_points += 15
         
         # 4. Server Version Hidden (15 điểm)
-        total_points += 15
+        total_points += 10
         if not server or server == "" or server.lower() in ["none", "undefined", "unknown"]:
-            achieved_points += 15
+            achieved_points += 10
         else:
             if '/' in server:
-                achieved_points += 5
+                achieved_points += 3
             else:
-                achieved_points += 10
+                achieved_points += 6
         
         # Tính tỉ lệ %
         if total_points > 0:
@@ -188,7 +210,7 @@ class Basic_scan_controller(QThread):
         else:
             score_percent = 0
         
-        return score_percent, total_points, achieved_points
+        return score_percent, total_points, round(achieved_points,1)
     
     def generate_recommendations(self, https_check, headers, dirs, server):
         """Tạo danh sách đề xuất cải thiện"""
@@ -196,17 +218,54 @@ class Basic_scan_controller(QThread):
         
         if not https_check:
             recommendations.append("🔸 Thiết lập HTTPS (SSL Certificate)")
-        
         if headers:
-            missing = [h for h, v in headers.items() if not v]
-            for header in missing:
-                if header == "Strict-Transport-Security":
-                    recommendations.append(f"🔸 Thêm header: {header} (bảo vệ chuyển hướng HTTPS)")
-                elif header == "Content-Security-Policy":
-                    recommendations.append(f"🔸 Thêm header: {header} (chống XSS)")
-                else:
-                    recommendations.append(f"🔸 Thêm header: {header}")
+        # Định nghĩa mức độ quan trọng cho từng header
+            header_importance = {
+                "Strict-Transport-Security": "critical",
+                "Content-Security-Policy": "critical",
+                "X-Frame-Options": "critical",
+                "X-Content-Type-Options": "critical",
+                "Referrer-Policy": "important",
+                "Permissions-Policy": "important",
+                "X-XSS-Protection": "medium",
+                "Cross-Origin-Opener-Policy": "medium"
+            }
+        # if headers:
+        #     missing = [h for h, v in headers.items() if not v]
+        #     for header in missing:
+        #         if header == "Strict-Transport-Security":
+        #             recommendations.append(f"🔸 Thêm header: {header} (bảo vệ chuyển hướng HTTPS)")
+        #         elif header == "Content-Security-Policy":
+        #             recommendations.append(f"🔸 Thêm header: {header} (chống XSS)")
+        #         else:
+        #             recommendations.append(f"🔸 Thêm header: {header}")
         
+        # if dirs:
+        #     recommendations.append("🔸 Tắt Directory Listing trong server config")
+        
+        # if server and '/' in server:
+        #     recommendations.append("🔸 Ẩn server version trong cấu hình")
+        
+        # return recommendations
+            for header, importance in header_importance.items():
+                if not headers.get(header):
+                    # Thêm emoji theo mức độ quan trọng
+                    emoji = "🔴" if importance == "critical" else "🟡" if importance == "important" else "🔵"
+                    
+                    # Mô tả ngắn gọn
+                    descriptions = {
+                        "Strict-Transport-Security": "bảo vệ chuyển hướng HTTPS",
+                        "Content-Security-Policy": "chống XSS và injection",
+                        "X-Frame-Options": "chống clickjacking",
+                        "X-Content-Type-Options": "ngăn MIME sniffing",
+                        "Referrer-Policy": "kiểm soát thông tin referrer",
+                        "Permissions-Policy": "kiểm soát tính năng browser",
+                        "X-XSS-Protection": "bảo vệ XSS (legacy)",
+                        "Cross-Origin-Opener-Policy": "cách ly trang"
+                    }
+                
+                desc = descriptions.get(header, "header bảo mật")
+                recommendations.append(f"{emoji} Thêm header: {header} ({desc})")
         if dirs:
             recommendations.append("🔸 Tắt Directory Listing trong server config")
         

@@ -95,28 +95,76 @@ class SecurityCheckList(QWidget):
             "xframe": QCheckBox("X-Frame"),
             "xcontent": QCheckBox("X-Content"),
             "csp": QCheckBox("CSP"),
+            "referrer": QCheckBox("Referrer-Policy"),
+            "permissions": QCheckBox("Permissions-Policy"),
+            "xxss": QCheckBox("X-XSS-Protection"),
+            "coop": QCheckBox("COOP"),
             "directory": QCheckBox("Directory"),
             "server": QCheckBox("Server ẩn")
         }
         
         # Định dạng và thêm vào layout
         row, col = 0, 0
-        for check in self.checks.values():
-            check.setEnabled(False)
-            check.setStyleSheet("font-size: 11px;")
-            layout.addWidget(check, row, col)
+        columns_per_row = 4
+        for key, check_widget in self.checks.items():
+            check_widget.setEnabled(False)
+            check_widget.setStyleSheet("""
+                QCheckBox {
+                    font-size: 11px;
+                    font-weight: 500;
+                }
+                QCheckBox:checked {
+                    color: #2E7D32;
+                }
+                QCheckBox:unchecked {
+                    color: #666;
+                }
+            """)
+        # Thêm tooltip cho từng checkbox
+            tooltips = {
+                "https": "Kết nối được mã hóa SSL/TLS",
+                "hsts": "Strict-Transport-Security\nBuộc dùng HTTPS",
+                "xframe": "X-Frame-Options\nChống clickjacking",
+                "xcontent": "X-Content-Type-Options\nNgăn MIME sniffing",
+                "csp": "Content-Security-Policy\nChống XSS và injection",
+                "referrer": "Referrer-Policy\nKiểm soát thông tin referrer",
+                "permissions": "Permissions-Policy\nKiểm soát tính năng browser",
+                "xxss": "X-XSS-Protection\nBảo vệ XSS (legacy)",
+                "coop": "Cross-Origin-Opener-Policy\nCách ly trang",
+                "directory": "Tắt Directory Listing\nKhông lộ cấu trúc file",
+                "server": "Ẩn Server Version\nTránh bị dò phiên bản"
+            }
+            
+            check_widget.setToolTip(tooltips.get(key, ""))
+            
+            layout.addWidget(check_widget, row, col)
             col += 1
-            if col > 2:
+            if col >= columns_per_row:
                 col = 0
                 row += 1
-    
     def update_checks(self, check_data):
         """Cập nhật trạng thái các checkbox"""
         for key, check_widget in self.checks.items():
-            check_widget.setChecked(check_data.get(key, False))
+            is_checked = check_data.get(key, False)
+            check_widget.setChecked(is_checked)
             check_widget.setEnabled(True)
-
-
+                
+            # Tô màu theo trạng thái
+            if is_checked:
+                check_widget.setStyleSheet("""
+                    QCheckBox {
+                        font-size: 11px;
+                        font-weight: bold;
+                        color: #2E7D32;
+                    }
+                """)
+            else:
+                check_widget.setStyleSheet("""
+                    QCheckBox {
+                        font-size: 11px;
+                        color: #D32F2F;
+                    }
+                """)
 class HeaderTable(QTableWidget):
     """Bảng hiển thị security headers"""
     def __init__(self):
@@ -195,7 +243,7 @@ class ScanProgressBar(QProgressBar):
 
 
 class SecurityScoreProgress(QProgressBar):
-    """Progress bar hiển thị điểm bảo mật"""
+    """Progress bar hiển thị điểm bảo mật theo phong cách pin điện thoại"""
     def __init__(self):
         super().__init__()
         self.init_ui()
@@ -203,33 +251,88 @@ class SecurityScoreProgress(QProgressBar):
     def init_ui(self):
         self.setRange(0, 100)
         self.setTextVisible(True)
-        self.setFixedHeight(22)
-        self.setStyleSheet(self.get_score_style())
+        self.setFixedHeight(28)  # Cao hơn một chút
+        self.setFormat("")  # Bỏ format mặc định
+        self.update_score(0)  # Khởi tạo với 0%
     
-    def get_score_style(self):
-        return """
-        QProgressBar {
-            height: 22px;
+    def update_score(self, score):
+        """Cập nhật điểm số và màu sắc"""
+        score_int = int(score)
+        self.setValue(score_int)
+        
+        # Xác định màu sắc và text theo điểm
+        color, text_color, text = self.get_score_info(score_int)
+        
+        # Tạo text hiển thị
+        display_text = f"🔋 {score_int}% {text}"
+        
+        # Cập nhật style sheet động
+        self.setStyleSheet(self.get_battery_style(color, text_color))
+        self.setFormat(display_text)
+    
+    def get_score_info(self, score):
+        """Xác định thông tin hiển thị theo điểm"""
+        if score >= 90:
+            return "#2ecc71", "#FFFFFF", "(Xuất sắc)"  # Xanh lá đậm
+        elif score >= 80:
+            return "#27ae60", "#FFFFFF", "(Rất tốt)"   # Xanh lá
+        elif score >= 70:
+            return "#3498db", "#FFFFFF", "(Tốt)"       # Xanh dương
+        elif score >= 60:
+            return "#f39c12", "#000000", "(Khá)"       # Cam
+        elif score >= 50:
+            return "#e67e22", "#000000", "(Trung bình)" # Cam đậm
+        elif score >= 30:
+            return "#e74c3c", "#FFFFFF", "(Yếu)"       # Đỏ
+        else:
+            return "#c0392b", "#FFFFFF", "(Rất yếu)"   # Đỏ đậm
+    
+    def get_battery_style(self, color, text_color):
+        """Tạo style sheet cho pin điện thoại"""
+        return f"""
+        /* Nền progress bar */
+        QProgressBar {{
+            height: 28px;
             text-align: center;
             font-weight: 600;
             font-size: 11px;
-            border: 1px solid #e2e8f0;
+            border: 2px solid #bdc3c7;
+            border-radius: 8px;
+            background: qlineargradient(
+                x1:0, y1:0, x2:0, y2:1,
+                stop:0 #f8f9fa, 
+                stop:1 #e9ecef
+            );
+            color: {text_color};
+            padding: 0px;
+            margin: 0px;
+        }}
+        
+        /* Phần đầy của pin */
+        QProgressBar::chunk {{
+            background: qlineargradient(
+                x1:0, y1:0, x2:1, y2:0,
+                stop:0 {color},
+                stop:1 {self.adjust_brightness(color, 1.2)}
+            );
             border-radius: 6px;
-            background-color: white;
-            color: #4a5568;
-        }
-        QProgressBar::chunk {
-            background: linear-gradient(90deg, #e74c3c, #f39c12, #2ecc71);
-            border-radius: 5px;
-        }
+            border: 1px solid rgba(0,0,0,0.1);
+        }}
+        
+        /* Text */
+        QProgressBar::text {{
+            font-weight: bold;
+            font-size: 11px;
+            padding-right: 5px;
+        }}
         """
     
-    def update_score(self, score):
-        """Cập nhật điểm số"""
-        self.setValue(int(score))
-        self.setFormat(f"{int(score)}%")
-
-
+    def adjust_brightness(self, hex_color, factor):
+        """Điều chỉnh độ sáng màu"""
+        # Đơn giản: trả về màu sáng hơn
+        if factor > 1:
+            return "#ffffff"
+        return hex_color
 class InputPanel(QWidget):
     """Panel nhập URL và nút điều khiển"""
     def __init__(self, scan_callback, clear_callback):

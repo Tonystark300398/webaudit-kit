@@ -21,19 +21,60 @@ def check_https(url):
     except requests.exceptions.RequestException:
         return False
 
+# def check_headers(url):
+#     """Kiểm tra các header cơ bản của website"""
+#     try:
+#         r = requests.get(url, timeout=5)
+#         headers = r.headers
+#         # Ví dụ kiểm tra một số header bảo mật cơ bản
+#         security_headers = {
+#             "Strict-Transport-Security": headers.get("Strict-Transport-Security"),
+#             "X-Frame-Options": headers.get("X-Frame-Options"),
+#             "X-Content-Type-Options": headers.get("X-Content-Type-Options"),
+#             "Content-Security-Policy": headers.get("Content-Security-Policy"),
+#         }
+#         return security_headers
+#     except requests.exceptions.RequestException:
+#         return {}
 def check_headers(url):
-    """Kiểm tra các header cơ bản của website"""
+    """Kiểm tra các header cơ bản của website - Phiên bản mở rộng security headers"""
     try:
         r = requests.get(url, timeout=5)
         headers = r.headers
-        # Ví dụ kiểm tra một số header bảo mật cơ bản
+        
+        # ========== DANH SÁCH ĐẦY ĐỦ SECURITY HEADERS ==========
         security_headers = {
+            # 🚨 NHÓM QUAN TRỌNG NHẤT (Critical)
             "Strict-Transport-Security": headers.get("Strict-Transport-Security"),
+            "Content-Security-Policy": headers.get("Content-Security-Policy"),
             "X-Frame-Options": headers.get("X-Frame-Options"),
             "X-Content-Type-Options": headers.get("X-Content-Type-Options"),
-            "Content-Security-Policy": headers.get("Content-Security-Policy"),
+            
+            # 🔒 NHÓM QUAN TRỌNG (Important)
+            "Referrer-Policy": headers.get("Referrer-Policy"),
+            "Permissions-Policy": headers.get("Permissions-Policy"),
+            
+            # ⚠️ NHÓM PHÒNG THỦ (Defensive)
+            "X-XSS-Protection": headers.get("X-XSS-Protection"),
+            "Cross-Origin-Opener-Policy": headers.get("Cross-Origin-Opener-Policy"),
+            "Cross-Origin-Embedder-Policy": headers.get("Cross-Origin-Embedder-Policy"),
+            "Cross-Origin-Resource-Policy": headers.get("Cross-Origin-Resource-Policy"),
+            
+            # 🛡️ NHÓM CŨ NHƯNG VẪN GẶP (Legacy)
+            "Expect-CT": headers.get("Expect-CT"),
+            "Public-Key-Pins": headers.get("Public-Key-Pins"),
+            "Feature-Policy": headers.get("Feature-Policy"),
+            
+            # 🔍 NHÓM KIỂM SOÁT TRUY CẬP (Access Control)
+            "Access-Control-Allow-Origin": headers.get("Access-Control-Allow-Origin"),
+            
+            # 📝 NHÓM BỔ SUNG (Additional)
+            "X-Permitted-Cross-Domain-Policies": headers.get("X-Permitted-Cross-Domain-Policies"),
+            "Clear-Site-Data": headers.get("Clear-Site-Data"),
         }
+        
         return security_headers
+        
     except requests.exceptions.RequestException:
         return {}
 

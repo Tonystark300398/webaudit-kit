@@ -316,7 +316,7 @@ class WebsiteScannerApp(QMainWindow):
         QApplication.setFont(font)
         
         # ===== CẤU HÌNH CỬA SỔ =====
-        self.setWindowTitle("🛡️ CYBER SECURITY SCANNER v1.0 | Website Vulnerability Assessment")
+        self.setWindowTitle("🛡️ CYBER SECURITY SCANNER Mark 1.0 | Website Vulnerability Assessment")
         self.setGeometry(100, 100, 1000, 700)
         
         # ===== WIDGET TRUNG TÂM =====
@@ -325,7 +325,7 @@ class WebsiteScannerApp(QMainWindow):
         main_layout = QVBoxLayout(central_widget)
         
         # ===== HEADER =====
-        header = QLabel("🔐 CYBER SECURITY SCANNER PRO")
+        header = QLabel("🔐 CYBER SECURITY SCANNER")
         header.setAlignment(Qt.AlignCenter)
         header.setObjectName("header")
         header.setStyleSheet("""
@@ -1192,45 +1192,192 @@ class WebsiteScannerApp(QMainWindow):
     def get_security_benchmark(self, score):
         """So sánh điểm với các mức chuẩn"""
         benchmarks = {
-            "🟢 RẤT TỐT": 90,
-            "🟡 KHÁ": 70,
-            "🟠 TRUNG BÌNH": 50,
-            "🔴 YẾU": 30,
-            "⚫ RẤT YẾU": 0
+            "🟢 RẤT TỐT": 95,
+            "🟢 CAO": 85,
+            "🔵 TRUNG BÌNH CAO": 75,
+            "🟡 TRUNG BÌNH": 65,
+            "🟠 THẤP": 50,
+            "🔴 RẤT THẤP": 30,
+            "⚫ KHÔNG BẢO MẬT": 0
         }
         
         for level, min_score in benchmarks.items():
             if score >= min_score:
                 return level
         
-        return "⚫ RẤT YẾU"
+        return "⚫ KHÔNG BẢO MẬT"
     
     def compare_with_popular_sites(self, score):
         """So sánh với các website phổ biến"""
         popular_sites_scores = {
+            # 🚀 TECH & SOCIAL MEDIA
             "https://github.com": 95,
             "https://facebook.com": 85,
             "https://google.com": 80,
             "https://microsoft.com": 88,
             "https://apple.com": 92,
+            "https://twitter.com": 83,
+            "https://linkedin.com": 87,
+            "https://instagram.com": 84,
+            "https://youtube.com": 86,
+            "https://whatsapp.com": 89,
+            "https://telegram.org": 91,
+            "https://discord.com": 88,
+            "https://slack.com": 90,
+            "https://zoom.us": 87,
+            "https://tiktok.com": 82,
+            "https://reddit.com": 81,
+            "https://pinterest.com": 79,
+            "https://snapchat.com": 83,
+            
+            # 💻 DEVELOPMENT & TECH
+            "https://stackoverflow.com": 93,
+            "https://gitlab.com": 92,
+            "https://docker.com": 94,
+            "https://kubernetes.io": 96,
+            "https://python.org": 97,
+            "https://nodejs.org": 95,
+            "https://reactjs.org": 94,
+            "https://vuejs.org": 93,
+            "https://angular.io": 92,
+            "https://npmjs.com": 89,
+            "https://postman.com": 91,
+            
+            # 🛒 E-COMMERCE
+            "https://amazon.com": 88,
+            "https://ebay.com": 85,
+            "https://shopify.com": 90,
+            "https://aliexpress.com": 82,
+            "https://taobao.com": 81,
+            "https://jd.com": 83,
+            "https://bestbuy.com": 84,
+            "https://walmart.com": 83,
+            
+            # 📰 NEWS & MEDIA
+            "https://bbc.com": 89,
+            "https://cnn.com": 87,
+            "https://nytimes.com": 90,
+            "https://reuters.com": 91,
+            "https://bloomberg.com": 92,
+            "https://theguardian.com": 88,
+            
+            # 🏦 FINANCE & BANKING
+            "https://paypal.com": 94,
+            "https://stripe.com": 96,
+            "https://wise.com": 93,
+            "https://vietcombank.com.vn": 78,
+            "https://bidv.com.vn": 76,
+            "https://techcombank.com": 79,
+            
+            # 🎓 EDUCATION
+            "https://coursera.org": 91,
+            "https://udemy.com": 89,
+            "https://edx.org": 92,
+            "https://khanacademy.org": 93,
+            
+            # ☁️ CLOUD SERVICES
+            "https://aws.amazon.com": 97,
+            "https://azure.microsoft.com": 96,
+            "https://cloud.google.com": 98,
+            "https://digitalocean.com": 95,
+            "https://heroku.com": 92,
+            
+            # 🇻🇳 VIETNAMESE SITES
+            "https://vnexpress.net": 75,
+            "https://dantri.com.vn": 72,
+            "https://zingnews.vn": 73,
+            "https://thanhnien.vn": 74,
+            "https://tiki.vn": 80,
+            "https://shopee.vn": 79,
+            "https://lazada.vn": 78,
+            "https://fpt.com.vn": 82,
+            "https://vng.com.vn": 83,
+            
+            # 📊 GOVERNMENT & ORG
+            "https://gov.vn": 85,
+            "https://who.int": 94,
+            "https://un.org": 92,
+            
+            # 🔧 SECURITY SITES (mức điểm cao)
+            "https://securityheaders.com": 99,
+            "https://ssllabs.com": 98,
+            "https://hackerone.com": 97,
+            "https://bugcrowd.com": 96,
+            
+            # 📈 BENCHMARKS
             "Website trung bình": 65,
-            "Website yếu (HTTP only)": 30
+            "Website yếu (HTTP only)": 30,
+            "Website tốt (cơ bản)": 75,
+            "Website rất tốt": 85,
+            "Website xuất sắc": 95
         }
+        # comparisons = []
+        # for site, site_score in popular_sites_scores.items():
+        #     diff = score - site_score
+        #     if diff > 10:
+        #         comparisons.append(f"✓ Tốt hơn {site}")
+        #     elif diff > 0:
+        #         comparisons.append(f"≈ Tương đương {site}")
+        #     elif diff > -10:
+        #         comparisons.append(f"≈ Kém hơn {site} một chút")
+        #     else:
+        #         comparisons.append(f"✗ Kém hơn {site} nhiều")
         
+        # return comparisons[:3]
+
         comparisons = []
+        
+        # Phân loại
+        better_sites = []
+        similar_sites = []
+        worse_sites = []
+        
         for site, site_score in popular_sites_scores.items():
             diff = score - site_score
+            
             if diff > 10:
-                comparisons.append(f"✓ Tốt hơn {site}")
-            elif diff > 0:
-                comparisons.append(f"≈ Tương đương {site}")
-            elif diff > -10:
-                comparisons.append(f"≈ Kém hơn {site} một chút")
+                better_sites.append((site, site_score, diff))
+            elif diff > -5:
+                similar_sites.append((site, site_score, diff))
             else:
-                comparisons.append(f"✗ Kém hơn {site} nhiều")
+                worse_sites.append((site, site_score, diff))
         
-        return comparisons[:3]
-    
+        # Sắp xếp theo độ chênh lệch
+        better_sites.sort(key=lambda x: x[2], reverse=True)  # Chênh lệch lớn nhất trước
+        worse_sites.sort(key=lambda x: x[2])  # Chênh lệch âm nhỏ nhất trước (kém ít nhất)
+        similar_sites.sort(key=lambda x: abs(x[2]))  # Gần 0 nhất trước
+        
+        # Xây dựng kết quả
+        result = []
+        
+        # 1. Thêm website tốt hơn (nếu có)
+        if better_sites:
+            site, their_score, diff = better_sites[0]
+            if diff > 20:
+                result.append(f"✅ Tốt hơn nhiều so với {site} ({their_score} điểm)")
+            else:
+                result.append(f"✓ Tốt hơn {site} ({their_score} điểm)")
+        
+        # 2. Thêm website tương đương
+        if similar_sites:
+            site, their_score, diff = similar_sites[0]
+            result.append(f"≈ Tương đương {site} ({their_score} điểm)")
+        
+        # 3. Thêm website kém hơn
+        if worse_sites:
+            site, their_score, diff = worse_sites[0]
+            if diff < -20:
+                result.append(f"⚠️ Cần cải thiện so với {site} ({their_score} điểm)")
+            else:
+                result.append(f"✗ Kém hơn {site} ({their_score} điểm)")
+        
+        # Đảm bảo có ít nhất 2 kết quả
+        if len(result) < 2 and worse_sites and len(worse_sites) > 1:
+            site, their_score, diff = worse_sites[1]
+            result.append(f"✗ Kém hơn {site} ({their_score} điểm)")
+        
+        return result[:3]  # Giới hạn 3 kết quả
+        
     # ===== UI UTILITIES =====
     
     def set_ui_enabled(self, enabled):
