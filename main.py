@@ -6,12 +6,15 @@ from PyQt5.QtWidgets import *
 from PyQt5.QtCore import *
 from PyQt5.QtGui import *
 from src.gui.main_window import WebsiteScannerApp
+from src.ultis.language_service import LanguageService
 
 def main():
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
+
+    language_service=LanguageService()
     
-    scanner = WebsiteScannerApp()
+    scanner = WebsiteScannerApp(language_service)
     scanner.show()
     
     sys.exit(app.exec_())

@@ -1,0 +1,113 @@
+{
+    "app": {
+        "title": "🔐 CYBER SECURITY SCANNER | Đánh giá lỗ hổng Website",
+        "menu": {
+            "file": "📁 Tệp",
+            "new_scan": "Quét mới",
+            "export_report": "Xuất báo cáo...",
+            "exit": "Thoát",
+            "language": "🌐 Ngôn ngữ",
+            "help": "❓ Trợ giúp",
+            "about": "Giới thiệu"
+        },
+        "status": {
+            "ready": "Sẵn sàng - Nhập URL và nhấn Quét",
+            "scanning": "🔍 Đang quét: ",
+            "complete": "Hoàn thành quét ",
+            "failed": "Quét thất bại"
+        }
+    },
+    "input_panel": {
+        "placeholder": "Nhập URL website (VD: https://example.com)",
+        "scan_button": "🔍 Quét bảo mật",
+        "clear_button": "🗑️ Xóa",
+        "scanning_button": "Đang quét..."
+    },
+    "tabs": {
+        "overview": "Tổng quan",
+        "security": "Bảo mật",
+        "comparison": "So sánh",
+        "details": "Chi tiết",
+        "basic_checks": "Phổ biến"
+    },
+    "overview": {
+        "metrics": {
+            "security_score": "ĐIỂM BẢO MẬT",
+            "https": "HTTPS",
+            "response_time": "THỜI GIAN PHẢN HỒI",
+            "http_code": "HTTP CODE"
+        },
+        "status_info": "THÔNG TIN TRẠNG THÁI",
+        "url": "URL:",
+        "online": "Trạng thái:",
+        "explanation": "Giải thích:",
+        "security_checks": "KIỂM TRA BẢO MẬT"
+    },
+    "security": {
+        "headers": "SECURITY HEADERS",
+        "server_info": "🖥️ THÔNG TIN SERVER",
+        "server": "Server:",
+        "version": "Phiên bản:",
+        "directory_listing": "Directory Listing:"
+    },
+    "comparison": {
+        "security_score": "📈 ĐIỂM BẢO MẬT",
+        "benchmark": "Mức độ: ",
+        "compare_with_popular": "🔍 SO SÁNH VỚI WEBSITE PHỔ BIẾN",
+        "recommendations": "💡 ĐỀ XUẤT CẢI THIỆN",
+        "recommendations_placeholder": "Đề xuất sẽ hiển thị ở đây sau khi quét..."
+    },
+    "details": {
+        "security_summary": "⚠️ TỔNG HỢP CẢNH BÁO",
+        "warnings_placeholder": "Cảnh báo bảo mật sẽ hiển thị ở đây...",
+        "raw_data": "📄 DỮ LIỆU THÔ",
+        "raw_data_placeholder": "Dữ liệu thô sẽ hiển thị ở đây..."
+    },
+    "basic_checks": {
+        "title": "QUÉT LỖ HỔNG PHỔ BIẾN",
+        "results": "KẾT QUẢ QUÉT",
+        "results_placeholder": "Kết quả quét sẽ hiển thị ở đây...",
+        "clear_results": "🗑️ Xóa kết quả",
+        "no_module": "⚠️ Module basic_check chưa sẵn sàng!"
+    },
+    "buttons": {
+        "scan": "Quét",
+        "clear": "Xóa",
+        "export": "Xuất",
+        "cancel": "Hủy",
+        "ok": "OK",
+        "yes": "Có",
+        "no": "Không",
+        "save": "Lưu",
+        "open_folder": "Mở thư mục"
+    },
+    "messages": {
+        "scan_complete": {
+            "title": "Hoàn thành",
+            "good": "🟢 BẢO MẬT TỐT",
+            "fair": "🟡 BẢO MẬT KHÁ",
+            "needs_improvement": "🔴 CẦN CẢI THIỆN",
+            "details": "Kết quả đã được hiển thị trong các tab"
+        },
+        "errors": {
+            "no_url": "⚠️ Cảnh báo",
+            "no_url_msg": "Vui lòng nhập URL để quét!",
+            "no_data": "Không có dữ liệu",
+            "no_data_msg": "Vui lòng quét website trước!",
+            "scan_failed": "Lỗi quét",
+            "export_failed": "Xuất thất bại"
+        },
+        "success": {
+            "export_success": "Xuất thành công",
+            "export_success_msg": "✅ Đã xuất báo cáo thành công!",
+            "clear_success": "Thành công",
+            "clear_success_msg": "✓ Đã xóa tất cả kết quả quét."
+        }
+    },
+    "scan_types": {
+        "common_vulns": "Lỗi phổ biến",
+        "xss": "XSS",
+        "open_redirect": "Open Redirect",
+        "directory": "Directory Listing"
+    }
+}

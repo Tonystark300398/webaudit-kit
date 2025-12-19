@@ -1,0 +1,113 @@
+{
+    "app": {
+        "title": "🔐 CYBER SECURITY SCANNER | Website Vulnerability Assessment",
+        "menu": {
+            "file": "📁 File",
+            "new_scan": "New Scan",
+            "export_report": "Export Report...",
+            "exit": "Exit",
+            "language": "🌐 Language",
+            "help": "❓ Help",
+            "about": "About"
+        },
+        "status": {
+            "ready": "Ready - Enter URL and click Scan",
+            "scanning": "🔍 Scanning: ",
+            "complete": "Scan completed ",
+            "failed": "Scan failed"
+        }
+    },
+    "input_panel": {
+        "placeholder": "Enter website URL (e.g., https://example.com)",
+        "scan_button": "🔍 Scan Security",
+        "clear_button": "🗑️ Clear",
+        "scanning_button": "Scanning..."
+    },
+    "tabs": {
+        "overview": "Overview",
+        "security": "Security",
+        "comparison": "Comparison",
+        "details": "Details",
+        "basic_checks": "Common"
+    },
+    "overview": {
+        "metrics": {
+            "security_score": "SECURITY SCORE",
+            "https": "HTTPS",
+            "response_time": "RESPONSE TIME",
+            "http_code": "HTTP CODE"
+        },
+        "status_info": "STATUS INFORMATION",
+        "url": "URL:",
+        "online": "Online:",
+        "explanation": "Explanation:",
+        "security_checks": "SECURITY CHECKS"
+    },
+    "security": {
+        "headers": "SECURITY HEADERS",
+        "server_info": "🖥️ SERVER INFORMATION",
+        "server": "Server:",
+        "version": "Version:",
+        "directory_listing": "Directory Listing:"
+    },
+    "comparison": {
+        "security_score": "📈 SECURITY SCORE",
+        "benchmark": "Level: ",
+        "compare_with_popular": "🔍 COMPARE WITH POPULAR WEBSITES",
+        "recommendations": "💡 IMPROVEMENT RECOMMENDATIONS",
+        "recommendations_placeholder": "Recommendations will appear here after scanning..."
+    },
+    "details": {
+        "security_summary": "⚠️ SECURITY WARNINGS SUMMARY",
+        "warnings_placeholder": "Security warnings will appear here...",
+        "raw_data": "📄 RAW DATA",
+        "raw_data_placeholder": "Raw data will appear here..."
+    },
+    "basic_checks": {
+        "title": "COMMON VULNERABILITY SCANS",
+        "results": "SCAN RESULTS",
+        "results_placeholder": "Scan results will appear here...",
+        "clear_results": "🗑️ Clear Results",
+        "no_module": "⚠️ basic_check module not available!"
+    },
+    "buttons": {
+        "scan": "Scan",
+        "clear": "Clear",
+        "export": "Export",
+        "cancel": "Cancel",
+        "ok": "OK",
+        "yes": "Yes",
+        "no": "No",
+        "save": "Save",
+        "open_folder": "Open Folder"
+    },
+    "messages": {
+        "scan_complete": {
+            "title": "Scan Complete",
+            "good": "🟢 GOOD SECURITY",
+            "fair": "🟡 FAIR SECURITY",
+            "needs_improvement": "🔴 NEEDS IMPROVEMENT",
+            "details": "Results have been displayed in tabs"
+        },
+        "errors": {
+            "no_url": "⚠️ Warning",
+            "no_url_msg": "Please enter URL to scan!",
+            "no_data": "No Data",
+            "no_data_msg": "Please scan website first!",
+            "scan_failed": "Scan Error",
+            "export_failed": "Export Failed"
+        },
+        "success": {
+            "export_success": "Export Successful",
+            "export_success_msg": "✅ Exported report successfully!",
+            "clear_success": "Cleared Successfully",
+            "clear_success_msg": "✓ All scan results have been cleared."
+        }
+    },
+    "scan_types": {
+        "common_vulns": "Common Vulnerabilities",
+        "xss": "XSS",
+        "open_redirect": "Open Redirect",
+        "directory": "Directory Listing"
+    }
+}

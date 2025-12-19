@@ -74,6 +74,25 @@ class MetricCard(QFrame):
     def set_value(self, value):
         """Cập nhật giá trị hiển thị"""
         self.value_label.setText(str(value))
+    def update_texts(self, lang_service):
+        """Cập nhật tiêu đề theo ngôn ngữ"""
+        try:
+            # Lấy key dựa trên current_title
+            title_mapping = {
+                "ĐIỂM BẢO MẬT": "overview.metrics.security_score",
+                "HTTPS": "overview.metrics.https",
+                "THỜI GIAN": "overview.metrics.response_time", 
+                "HTTP CODE": "overview.metrics.http_code"
+            }
+            
+            current_title = self.title_label.text()
+            key = title_mapping.get(current_title)
+            
+            if key:
+                new_title = lang_service.get_text(key, current_title)
+                self.title_label.setText(new_title.upper())
+        except Exception as e:
+            print(f"Error updating MetricCard texts: {e}")
 
 
 class SecurityCheckList(QWidget):
@@ -386,5 +405,27 @@ class InputPanel(QWidget):
     def set_scan_button_enabled(self, enabled):
         """Bật/tắt nút quét"""
         self.scan_btn.setEnabled(enabled)
+    def update_texts(self, lang_service):
+        """Cập nhật text theo ngôn ngữ"""
+        try:
+            # Cập nhật placeholder
+            self.url_input.setPlaceholderText(
+                lang_service.get_text("input_panel.placeholder", "Enter website URL")
+            )
+            
+            # Cập nhật button texts
+            self.scan_btn.setText(
+                lang_service.get_text("input_panel.scan_button", "🔍 Scan Security")
+            )
+            
+            self.clear_btn.setText(
+                lang_service.get_text("input_panel.clear_button", "🗑️ Clear")
+            )
+            # Cập nhật scanning text
+            if hasattr(self, 'scanning_text'):
+                self.scanning_text = lang_service.get_text("input_panel.scanning_button", "Scanning...")
+                
+        except Exception as e:
+            print(f"Error updating InputPanel texts: {e}")
 # Thêm vào cuối file components.py
 

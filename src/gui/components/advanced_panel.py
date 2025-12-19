@@ -314,3 +314,32 @@ class AdvancedScanPanel(QGroupBox):
             font-weight: bold;
         }
         """
+    def update_texts(self, lang_service):
+        """Cập nhật text trong advanced panel"""
+        try:
+            # Cập nhật group box titles
+            if hasattr(self, 'basic_checks_group'):
+                self.basic_checks_group.setTitle(
+                    lang_service.get_text("basic_checks.title", "COMMON VULNERABILITY SCANS")
+                )
+            
+            # Cập nhật button texts
+            button_mapping = {
+                self.btn_common_vulns: "scan_types.common_vulns",
+                self.btn_xss: "scan_types.xss",
+                self.btn_open_redirect: "scan_types.open_redirect",
+                self.btn_directory: "scan_types.directory"
+            }
+            
+            for button, key in button_mapping.items():
+                if button:
+                    button.setText(lang_service.get_text(key, button.text()))
+            
+            # Cập nhật URL label
+            if hasattr(self, 'url_label'):
+                self.url_label.setText(
+                    lang_service.get_text("input_panel.placeholder", "Current URL:") + " "
+                )
+                
+        except Exception as e:
+            print(f"Error updating AdvancedScanPanel texts: {e}")
