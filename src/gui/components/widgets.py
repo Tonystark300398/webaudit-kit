@@ -119,7 +119,7 @@ class SecurityCheckList(QWidget):
             "xxss": QCheckBox("X-XSS-Protection"),
             "coop": QCheckBox("COOP"),
             "directory": QCheckBox("Directory"),
-            "server": QCheckBox("Server ẩn")
+            "server": QCheckBox("Server hidden")
         }
         
         # Định dạng và thêm vào layout
@@ -184,6 +184,33 @@ class SecurityCheckList(QWidget):
                         color: #D32F2F;
                     }
                 """)
+    def update_texts(self, lang_service):
+        """Cập nhật text các checkbox"""
+        try:
+            checkbox_mapping = {
+                'https': lang_service.get_text("security.checks.https", "HTTPS"),
+                'hsts': lang_service.get_text("security.checks.hsts", "HSTS"),
+                'xframe': lang_service.get_text("security.checks.xframe", "X-Frame"),
+                'xcontent': lang_service.get_text("security.checks.xcontent", "X-Content"),
+                'csp': lang_service.get_text("security.checks.csp", "CSP"),
+                'referrer': lang_service.get_text("security.checks.referrer", "Referrer-Policy"),
+                'permissions': lang_service.get_text("security.checks.permissions",
+            "Permissions-Policy"),
+                'xss_protection': lang_service.get_text("security.checks.xss_protection", "X-XSS-Protection"),
+                'coop': lang_service.get_text("security.checks.coop", "COOP"),
+                'directory': lang_service.get_text("security.checks.directory", "Directory"),
+                'server': lang_service.get_text("security.checks.server", "Server ẩn")
+            }
+            for i in range(self.layout().count()):
+                widget = self.layout().itemAt(i).widget()
+                if isinstance(widget, QCheckBox):
+                    text = widget.text().lower().replace(' ', '_').replace('-', '_')
+                    for key, translation in checkbox_mapping.items():
+                        if key in text:
+                            widget.setText(translation)
+                            break
+        except Exception as e:
+            print(f"Lỗi cập nhật SecurityCheckList: {e}")
 class HeaderTable(QTableWidget):
     """Bảng hiển thị security headers"""
     def __init__(self):
@@ -427,5 +454,7 @@ class InputPanel(QWidget):
                 
         except Exception as e:
             print(f"Error updating InputPanel texts: {e}")
-# Thêm vào cuối file components.py
+    def set_title(self, title):
+        self.title_label.setText(title)
 
+    

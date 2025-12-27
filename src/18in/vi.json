@@ -44,6 +44,21 @@
         "security_checks": "KIỂM TRA BẢO MẬT"
     },
     "security": {
+    "checks": {
+      "https": "HTTPS",
+      "hsts": "HSTS",
+      "xframe": "X-Frame",
+      "xcontent": "X-Content",
+      "csp": "CSP",
+      "referrer": "Referrer-Policy",
+      "permissions": "Permissions-Policy",
+      "xss_protection": "X-XSS-Protection",
+      "coop": "COOP",
+      "directory": "Directory",
+      "server": "Server ẩn"
+    }
+    },
+    "security1": {
         "headers": "SECURITY HEADERS",
         "server_info": "🖥️ THÔNG TIN SERVER",
         "server": "Server:",

@@ -14,7 +14,7 @@ class LanguageService(QObject):
     def __init__(self, locale_dir: str = 'src/18in'):
         super().__init__()
         self.locale_dir = locale_dir
-        self.current_lang = 'en'
+        self.current_lang = 'vi'
         self.translations: Dict[str, Any] = {}
         self.available_languages = self.detect_available_languages()
         
@@ -22,7 +22,7 @@ class LanguageService(QObject):
         self.load_language(self.current_lang)
     
     def detect_available_languages(self) -> Dict[str, str]:
-        """Phát hiện các ngôn ngữ có sẵn trong thư mục locales"""
+        """Phát hiện các ngôn ngữ có sẵn trong thư mục 18in"""
         languages = {}
         
         if not os.path.exists(self.locale_dir):

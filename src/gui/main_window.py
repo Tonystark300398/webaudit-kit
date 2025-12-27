@@ -315,10 +315,10 @@ class WebsiteScannerApp(QMainWindow):
             from src.ultis.language_service import LanguageService
             self.lang_service = LanguageService()
         
-        # Kết nối signal
-        # self.lang_service.language_changed.connect(self.update_ui_texts)
-
+        self.update_ui_texts()
         self.initUI()
+        # Kết nối signal
+        self.lang_service.language_changed.connect(self.update_ui_texts)
 
         if hasattr(self.lang_service, 'language_changed') and hasattr(self, 'update_ui_texts'):
             try:
@@ -348,7 +348,7 @@ class WebsiteScannerApp(QMainWindow):
             if os.path.exists(config_file):
                 with open(config_file, 'r', encoding='utf-8') as f:
                     config = json.load(f)
-                    lang_code = config.get("language", "en")
+                    lang_code = config.get("language", "vi")
                     
                     # Chuyển ngôn ngữ nếu khác
                     if lang_code != self.lang_service.current_lang:
@@ -356,13 +356,20 @@ class WebsiteScannerApp(QMainWindow):
                         
         except Exception as e:
             print(f"Không thể tải preference: {e}")
-    def tr(self, key, default=None):
-        """Phương thức trợ giúp để dịch text"""
-        if default is None:
-            default = key.split('.')[-1] if '.' in key else key
+    
+    def tr(self, key: str, default: str = "") -> str:
+        """
+        Phương thức dịch thuật
+        Nếu không tìm thấy key trong ngôn ngữ hiện tại -> trả về default
+        """
         try:
-            return self.lang_service.get_text(key, default)
-        except:
+            if hasattr(self, 'lang_service') and self.lang_service:
+                # Luôn truyền default vào
+                result = self.lang_service.get_text(key, default)
+                return result
+            return default
+        except Exception as e:
+            print(f"Lỗi dịch key '{key}': {e}")
             return default
         
     def change_language(self, lang_code):
@@ -407,41 +414,7 @@ class WebsiteScannerApp(QMainWindow):
                     break
         except Exception as e:
             print(f"Lỗi cập nhật menu checks: {e}")
-    # def change_language(self, lang_code):
-    #     """Chuyển đổi ngôn ngữ ứng dụng"""
-    #     try:
-    #         if self.lang_service.switch_language(lang_code):
-    #             # Cập nhật UI
-    #             self.update_ui_texts()
-    #     except Exception as e:
-    #         print(f"Lỗi khi chuyển ngôn ngữ: {e}")
-    # def update_ui_texts(self):
-    #     """Cập nhật tất cả text trong UI - PHƯƠNG THỨC CẦN THÊM"""
-    #     print("Cập nhật UI với ngôn ngữ mới...")
-        
-    #     # Cập nhật window title
-    #     try:
-    #         self.setWindowTitle(self.tr("app.title", "🔐 CYBER SECURITY SCANNER"))
-    #     except:
-    #         pass
-        
-    #     # Cập nhật status bar
-    #     try:
-    #         self.status_bar.showMessage(self.tr("app.status.ready", "Ready - Enter URL and click Scan"))
-    #     except:
-    #         # Cập nhật tab names
-    #         self.update_tab_names()
-            
-    #         # Cập nhật các group box titles
-    #         self.update_group_box_titles()
-            
-    #         # Cập nhật input panel nếu có
-    #         if hasattr(self, 'input_panel'):
-    #             try:
-    #                 if hasattr(self.input_panel, 'update_texts'):
-    #                     self.input_panel.update_texts(self.lang_service)
-    #             except:
-    #                 pass
+
     def update_ui_texts(self):
         """Cập nhật tất cả text trong UI"""
         print(f"Cập nhật UI với ngôn ngữ mới: {self.lang_service.current_lang}")
@@ -458,38 +431,191 @@ class WebsiteScannerApp(QMainWindow):
             
             # Cập nhật các group box titles
             self.update_group_box_titles()
+
+            # Metric cards
+            self.update_metric_cards()
+
+            # Form labels
+            self.update_form_labels()
+
+            # 7. Security checkboxes
+            self.update_security_checkboxes()
             
             # Cập nhật tất cả các components có phương thức update_texts
             self.update_all_components()
             
             # Cập nhật menu (nếu cần)
             self.update_menu_texts()
+
+            # Input panel
+            self.update_input_panel()
             
         except Exception as e:
             print(f"Lỗi khi cập nhật UI: {e}")
-
-    def update_all_components(self):
-        """Cập nhật text cho tất cả components"""
-        # Cập nhật input panel
+    
+    def update_input_panel(self):
+        """Cập nhật input panel"""
         if hasattr(self, 'input_panel'):
             try:
-                if hasattr(self.input_panel, 'update_texts'):
-                    self.input_panel.update_texts(self.lang_service)
+                # Cập nhật placeholder
+                placeholder = self.tr("input_panel.placeholder", "Enter website URL (e.g., https://example.com)")
+                self.input_panel.url_input.setPlaceholderText(placeholder)
+                
+                # Cập nhật nút scan
+                scan_text = self.tr("input_panel.scan_button", "🔍 Security Scan")
+                self.input_panel.scan_btn.setText(scan_text)
+                
+                # Cập nhật nút clear
+                clear_text = self.tr("input_panel.clear_button", "🗑️ Clear")
+                self.input_panel.clear_btn.setText(clear_text)
+                
             except Exception as e:
                 print(f"Lỗi cập nhật input panel: {e}")
+    
+    def update_security_checkboxes(self):
+        """Cập nhật text của security checkboxes"""
+        try:
+            # Mapping theo file vi.json bạn cung cấp
+            mapping = {
+                "HTTPS": "security.checks.https",
+                "HSTS": "security.checks.hsts",
+                "X-Frame": "security.checks.xframe",
+                "X-Content": "security.checks.xcontent",
+                "CSP": "security.checks.csp",
+                "Referrer-Policy": "security.checks.referrer",
+                "Permissions-Policy": "security.checks.permissions",
+                "X-XSS-Protection": "security.checks.xss_protection",
+                "COOP": "security.checks.coop",
+                "Directory": "security.checks.directory",
+                "Server hidden": "security.checks.server",
+                "Server ẩn": "security.checks.server"
+            }
+            
+            # Tìm SecurityCheckList widget
+            for widget in self.findChildren(QWidget):
+                if isinstance(widget, SecurityCheckList):
+                    # Cập nhật từng checkbox
+                    for checkbox in widget.findChildren(QCheckBox):
+                        text = checkbox.text()
+                        if text in mapping:
+                            translated = self.tr(mapping[text], text)
+                            checkbox.setText(translated)
+                    break
+                    
+        except Exception as e:
+            print(f"Lỗi cập nhật security checkboxes: {e}")
+    
+
+    def update_metric_cards(self):
+        """Cập nhật tiêu đề metric cards"""
+        try:
+            # Các metric cards
+            cards = [
+                (self.score_card, "overview.metrics.security_score"),
+                (self.https_card, "overview.metrics.https"),
+                (self.time_card, "overview.metrics.response_time"),
+                (self.code_card, "overview.metrics.http_code")
+            ]
+            
+            for card, key in cards:
+                if card:
+                    # Tìm QLabel trong card (giả sử title là QLabel đầu tiên)
+                    labels = card.findChildren(QLabel)
+                    if labels:
+                        # Lấy default từ text hiện tại
+                        current_text = labels[0].text()
+                        translated = self.tr(key, current_text)
+                        labels[0].setText(translated)
+                        
+        except Exception as e:
+            print(f"Lỗi cập nhật metric cards: {e}")
+    def update_form_labels(self):
+        """Cập nhật labels trong form (URL:, Status:, etc.)"""
+        try:
+            # Mapping text hiện tại -> translation key
+            mapping = {
+                "URL:": "overview.url",
+                "Online:": "overview.online",
+                "Status:": "overview.online",
+                "Trạng thái:": "overview.online",
+                "Explanation:": "overview.explanation",
+                "Giải thích:": "overview.explanation",
+                
+                # Server info labels
+                "Server:": "security1.server",
+                "Phiên bản:": "security1.version",
+                "Version:": "security1.version",
+                "Directory Listing:": "security1.directory_listing"
+            }
+            
+            # Tìm tất cả QLabel
+            for label in self.findChildren(QLabel):
+                text = label.text()
+                if text in mapping:
+                    translated = self.tr(mapping[text], text)
+                    label.setText(translated)
+                    
+        except Exception as e:
+            print(f"Lỗi cập nhật form labels: {e}")
+    def update_all_components(self):
+        """Cập nhật text cho tất cả components"""
+        if hasattr(self, 'score_card'):
+            self.score_card.set_title(self.tr("overview.metrics.security_score", "SECURITY SCORE"))
+    
+        if hasattr(self, 'https_card'):
+            self.https_card.set_title(self.tr("overview.metrics.https", "HTTPS"))
+        
+        if hasattr(self, 'time_card'):
+            self.time_card.set_title(self.tr("overview.metrics.response_time", "RESPONSE TIME"))
+        
+        if hasattr(self, 'code_card'):
+            self.code_card.set_title(self.tr("overview.metrics.http_code", "HTTP CODE"))
         
         # Cập nhật metric cards
+        # metric_cards = [
+        #     self.score_card, self.https_card, 
+        #     self.time_card, self.code_card
+        # ]
         metric_cards = [
-            self.score_card, self.https_card, 
-            self.time_card, self.code_card
+        (self.score_card, "overview.metrics.security_score", "SECURITY SCORE"),
+        (self.https_card, "overview.metrics.https", "HTTPS"),
+        (self.time_card, "overview.metrics.response_time", "RESPONSE TIME"),
+        (self.code_card, "overview.metrics.http_code", "HTTP CODE")
         ]
         
-        for card in metric_cards:
-            if card and hasattr(card, 'update_texts'):
+        for card,key,default in metric_cards:
+            if card and hasattr(card, 'set_title'):
                 try:
-                    card.update_texts(self.lang_service)
-                except:
-                    pass
+                    # card.update_texts(self.lang_service)
+                    translated = self.tr(key, default)
+                    card.set_title(translated)
+                # except:
+                #     pass
+                except Exception as e:
+                    print(f"Lỗi cập nhật metric card {key}: {e}")
+        if hasattr(self, 'security_checks'):
+            try:
+                # Định nghĩa mapping cho các checkbox
+                checkbox_mapping = {
+                    'https': "security.checks.https",
+                    'hsts': "security.checks.hsts",
+                    'xframe': "security.checks.xframe",
+                    'xcontent': "security.checks.xcontent",
+                    'csp': "security.checks.csp",
+                    'referrer': "security.checks.referrer",
+                    'permissions': "security.checks.permissions",
+                    'xss_protection': "security.checks.xss_protection",
+                    'coop': "security.checks.coop",
+                    'directory': "security.checks.directory",
+                    'server': "security.checks.server"
+                }
+                if hasattr(self.security_checks, 'update_texts'):
+                    self.security_checks.update_texts(self.lang_service)
+                else:
+                    # Fallback: cập nhật thủ công
+                    print("SecurityCheckList không có update_texts, cần thêm!")
+            except Exception as e:
+                print(f"Lỗi cập nhật security checks: {e}")
         
         # Cập nhật advanced panel
         if hasattr(self, 'advanced_panel') and hasattr(self.advanced_panel, 'update_texts'):
@@ -508,15 +634,27 @@ class WebsiteScannerApp(QMainWindow):
             form_labels = {
                 "URL:": "overview.url",
                 "Online:": "overview.online", 
+                "Explaination:": "overview.explanation",
+                "Trạng thái:": "overview.online",
                 "Giải thích:": "overview.explanation"
             }
             
             # Tìm tất cả QLabel trong overview tab
+            overview_tab = self.tab_widget.widget(0)
             for label in self.overview_tab.findChildren(QLabel):
-                text = label.text()
+                text = label.text().strip()
+                clean_text = text.rstrip(':').strip()
                 if text in form_labels:
                     key = form_labels[text]
                     label.setText(self.tr(key, text))
+                elif clean_text in form_labels:
+                    key = form_labels[clean_text]
+                    if text.endswith(':'):
+                        label.setText(self.tr(key, clean_text) + ":")
+                    else:
+                        label.setText(self.tr(key, clean_text))
+        except Exception as e:
+            print(f"Lỗi cập nhật tab widgets: {e}")
             
             # Tab Security - form labels
             security_labels = {
@@ -552,31 +690,80 @@ class WebsiteScannerApp(QMainWindow):
             pass
     def update_group_box_titles(self):
         """Cập nhật tiêu đề các group box"""
-        # Tìm và cập nhật tất cả QGroupBox
+        title_mapping = {
+        'statusGroup': 'overview.status_info',
+        'checksGroup': 'overview.security_checks',
+        'headersGroup': 'security.headers',
+        'serverGroup': 'security.server_info',
+        'scoreGroup': 'comparison.security_score',
+        'comparisonGroup': 'comparison.compare_with_popular',
+        'recommendationsGroup': 'comparison.recommendations',
+        'summaryGroup': 'details.security_summary',
+        'rawGroup': 'details.raw_data',
+        'basicResultsGroup': 'basic_checks.results'
+        }
         for widget in self.findChildren(QGroupBox):
             try:
-                # Cố gắng map objectName đến translation key
-                obj_name = widget.objectName().lower()
-                if 'status' in obj_name:
-                    widget.setTitle(self.tr("overview.status_info", "STATUS INFORMATION"))
-                elif 'check' in obj_name:
-                    widget.setTitle(self.tr("overview.security_checks", "SECURITY CHECKS"))
-                elif 'header' in obj_name:
-                    widget.setTitle(self.tr("security.headers", "SECURITY HEADERS"))
-                elif 'server' in obj_name:
-                    widget.setTitle(self.tr("security.server_info", "🖥️ SERVER INFORMATION"))
-                elif 'score' in obj_name:
-                    widget.setTitle(self.tr("comparison.security_score", "📈 SECURITY SCORE"))
-                elif 'compare' in obj_name:
-                    widget.setTitle(self.tr("comparison.compare_with_popular", "🔍 COMPARE WITH POPULAR WEBSITES"))
-                elif 'recommendation' in obj_name:
-                    widget.setTitle(self.tr("comparison.recommendations", "💡 IMPROVEMENT RECOMMENDATIONS"))
-                elif 'summary' in obj_name:
-                    widget.setTitle(self.tr("details.security_summary", "⚠️ SECURITY WARNINGS SUMMARY"))
-                elif 'raw' in obj_name or 'data' in obj_name:
-                    widget.setTitle(self.tr("details.raw_data", "📄 RAW DATA"))
-            except:
-                    pass
+                obj_name = widget.objectName()
+                if obj_name in title_mapping:
+                    # Lấy translation key từ mapping
+                    key = title_mapping[obj_name]
+                    
+                    # Lấy default text từ title hiện tại
+                    current_text = widget.title()
+                    
+                    # Dịch và cập nhật
+                    translated = self.tr(key, current_text)
+                    widget.setTitle(translated)
+                elif not obj_name:  # Nếu không có objectName
+                    # Fallback: dựa vào text hiện tại
+                    current_text = widget.title()
+                    # Mapping text hiện tại -> translation key
+                    text_to_key = {
+                        "STATUS INFORMATION": "overview.status_info",
+                        "SECURITY CHECKS": "overview.security_checks",
+                        "SECURITY HEADERS": "security.headers",
+                        "🖥️ SERVER INFORMATION": "security.server_info",
+                        "📈 SECURITY SCORE": "comparison.security_score",
+                        "🔍 COMPARE WITH POPULAR WEBSITES": "comparison.compare_with_popular",
+                        "💡 IMPROVEMENT RECOMMENDATIONS": "comparison.recommendations",
+                        "⚠️ SECURITY WARNINGS SUMMARY": "details.security_summary",
+                        "📄 RAW DATA": "details.raw_data",
+                        "SCAN RESULTS": "basic_checks.results"
+                    }
+
+                    if current_text in text_to_key:
+                        key = text_to_key[current_text]
+                        translated = self.tr(key, current_text)
+                        widget.setTitle(translated)
+            except Exception as e:
+                print(f"Lỗi cập nhật groupbox title: {e}")
+
+        # Tìm và cập nhật tất cả QGroupBox
+        # for widget in self.findChildren(QGroupBox):
+        #     try:
+        #         # Cố gắng map objectName đến translation key
+        #         obj_name = widget.objectName().lower()
+        #         if 'status' in obj_name:
+        #             widget.setTitle(self.tr("overview.status_info", "STATUS INFORMATION"))
+        #         elif 'check' in obj_name:
+        #             widget.setTitle(self.tr("overview.security_checks", "SECURITY CHECKS"))
+        #         elif 'header' in obj_name:
+        #             widget.setTitle(self.tr("security.headers", "SECURITY HEADERS"))
+        #         elif 'server' in obj_name:
+        #             widget.setTitle(self.tr("security.server_info", "🖥️ SERVER INFORMATION"))
+        #         elif 'score' in obj_name:
+        #             widget.setTitle(self.tr("comparison.security_score", "📈 SECURITY SCORE"))
+        #         elif 'compare' in obj_name:
+        #             widget.setTitle(self.tr("comparison.compare_with_popular", "🔍 COMPARE WITH POPULAR WEBSITES"))
+        #         elif 'recommendation' in obj_name:
+        #             widget.setTitle(self.tr("comparison.recommendations", "💡 IMPROVEMENT RECOMMENDATIONS"))
+        #         elif 'summary' in obj_name:
+        #             widget.setTitle(self.tr("details.security_summary", "⚠️ SECURITY WARNINGS SUMMARY"))
+        #         elif 'raw' in obj_name or 'data' in obj_name:
+        #             widget.setTitle(self.tr("details.raw_data", "📄 RAW DATA"))
+        #     except:
+        #             pass
     def initUI(self):
         # ===== CẤU HÌNH FONT =====
         font = QFont()
@@ -586,7 +773,6 @@ class WebsiteScannerApp(QMainWindow):
         QApplication.setFont(font)
         
         # ===== CẤU HÌNH CỬA SỔ =====
-        # self.setWindowTitle("🛡️ CYBER SECURITY SCANNER Mark 1.0 | Website Vulnerability Assessment")
         self.setWindowTitle(self.tr("app.title", "🔐 CYBER SECURITY SCANNER | Website Vulnerability Assessment"))
         self.setGeometry(100, 100, 1000, 700)
         
@@ -751,7 +937,6 @@ class WebsiteScannerApp(QMainWindow):
         # ===== STATUS BAR =====
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
-        # self.status_bar.showMessage("Sẵn sàng - Nhập URL và nhấn Quét")
         self.status_bar.showMessage(self.tr("app.status.ready", "Ready - Enter URL and click Scan"))
         self.status_bar.setStyleSheet("""
             QStatusBar {
@@ -762,7 +947,11 @@ class WebsiteScannerApp(QMainWindow):
         
         # ===== MENU BAR =====
         self.setup_menu()
-    
+        # CẬP NHẬT MENU TEXT NGAY SAU KHI TẠO
+        self.update_menu_texts()  # <-- THÊM DÒNG NÀY
+        # ===== LOAD LANGUAGE PREFERENCE =====
+        self.load_language_preference()
+
     def create_overview_tab(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
@@ -772,56 +961,69 @@ class WebsiteScannerApp(QMainWindow):
         metrics_grid.setSpacing(8)
         
         # Card 1: Security Score
+        # self.score_card = MetricCard(
+        # self.tr("overview.metrics.security_score", "SECURITY SCORE"), 
+        # "0", 
+        # "#4CAF50"
+        # )
         self.score_card = MetricCard(
-        self.tr("overview.metrics.security_score", "SECURITY SCORE"), 
+        "SECURITY SCORE",  # TIẾNG ANH MẶC ĐỊNH
         "0", 
         "#4CAF50"
         )
-        # self.score_card = MetricCard("ĐIỂM BẢO MẬT", "0", "#4CAF50")
         metrics_grid.addWidget(self.score_card, 0, 0)
         
         # Card 2: HTTPS Status
-        self.https_card = MetricCard(self.tr("overview.metrics.https", "HTTPS"), 
+        # self.https_card = MetricCard(self.tr("overview.metrics.https", "HTTPS"), 
+        # "❓", 
+        # "#FF9800"
+        # )
+        self.https_card = MetricCard(
+        "HTTPS",  # TIẾNG ANH MẶC ĐỊNH
         "❓", 
         "#FF9800"
         )
-        # self.https_card = MetricCard("HTTPS", "❓", "#FF9800")
         metrics_grid.addWidget(self.https_card, 0, 1)
         
         # Card 3: Response Time
+        # self.time_card = MetricCard(
+        # self.tr("overview.metrics.response_time", "RESPONSE TIME"), 
+        # "0ms", 
+        # "#2196F3"
+        # )
         self.time_card = MetricCard(
-        self.tr("overview.metrics.response_time", "RESPONSE TIME"), 
+        "RESPONSE TIME",  # TIẾNG ANH MẶC ĐỊNH
         "0ms", 
         "#2196F3"
         )
-        # self.time_card = MetricCard("THỜI GIAN", "0ms", "#2196F3")
         metrics_grid.addWidget(self.time_card, 0, 2)
         
         # Card 4: HTTP Code
+        # self.code_card = MetricCard(
+        # self.tr("overview.metrics.http_code", "HTTP CODE"), 
+        # "---", 
+        # "#9C27B0"
+        # )
         self.code_card = MetricCard(
-        self.tr("overview.metrics.http_code", "HTTP CODE"), 
+        "HTTP CODE",  # TIẾNG ANH MẶC ĐỊNH
         "---", 
         "#9C27B0"
         )
-        # self.code_card = MetricCard("HTTP CODE", "---", "#9C27B0")
         metrics_grid.addWidget(self.code_card, 0, 3)
         
         layout.addLayout(metrics_grid)
         
         # ===== STATUS INFORMATION =====
         status_group = QGroupBox(self.tr("overview.status_info", "STATUS INFORMATION"))
-        # status_group = QGroupBox("THÔNG TIN TRẠNG THÁI")
+        status_group.setObjectName("statusGroup")
         status_group.setMaximumHeight(150)
         status_layout = QFormLayout()
         status_layout.setVerticalSpacing(8)
         status_layout.setLabelAlignment(Qt.AlignRight)
         
-        # self.url_label = QLabel("Chưa có dữ liệu")
         self.url_label = QLabel(self.tr("Chưa có dữ liệu", "No data"))
         self.url_label.setWordWrap(True)
-        # self.online_label = QLabel("Chưa có dữ liệu")
         self.online_label = QLabel(self.tr("Chưa có dữ liệu", "No data"))
-        # self.status_explanation = QLabel("Chưa có dữ liệu")
         self.status_explanation = QLabel(self.tr("Chưa có dữ liệu", "No data"))
         self.status_explanation.setWordWrap(True)
 
@@ -842,29 +1044,29 @@ class WebsiteScannerApp(QMainWindow):
             if item and item.widget():
                 item.widget().setStyleSheet("color: #4fc3f7; font-weight: 600; font-size: 12px;")
     
-        # status_layout.addRow("URL:", self.url_label)
-        # status_layout.addRow("Online:", self.online_label)
-        # status_layout.addRow("Giải thích:", self.status_explanation)
-        status_layout.addRow(
-        self.tr("overview.url", "URL:"), 
-        self.url_label
-        )
-        status_layout.addRow(
-            self.tr("overview.online", "Online:"), 
-            self.online_label
-        )
-        status_layout.addRow(
-            self.tr("overview.explanation", "Explanation:"), 
-            self.status_explanation
-        )
+        # status_layout.addRow(
+        # self.tr("overview.url", "URL:"), 
+        # self.url_label
+        # )
+        # status_layout.addRow(
+        #     self.tr("overview.online", "Online:"), 
+        #     self.online_label
+        # )
+        # status_layout.addRow(
+        #     self.tr("overview.explanation", "Explanation:"), 
+        #     self.status_explanation
+        # )
+        status_layout.addRow("URL:", self.url_label)
+        status_layout.addRow("Status:", self.online_label)
+        status_layout.addRow("Explanation:", self.status_explanation)
 
         status_group.setLayout(status_layout)
         layout.addWidget(status_group)
         layout.addSpacing(20)
         
         # ===== SECURITY CHECKS =====
-        # checks_group = QGroupBox("KIỂM TRA BẢO MẬT")
         checks_group = QGroupBox(self.tr("overview.security_checks", "SECURITY CHECKS"))
+        checks_group.setObjectName("checksGroup")
         checks_group.setMaximumHeight(150)
         self.security_checks = SecurityCheckList()
         checks_layout = QVBoxLayout()
@@ -881,7 +1083,6 @@ class WebsiteScannerApp(QMainWindow):
         layout = QVBoxLayout(widget)
         
         # ===== HEADERS TABLE =====
-        # headers_group = QGroupBox("SECURITY HEADERS")
         headers_group = QGroupBox(self.tr("security.headers", "SECURITY HEADERS"))
         headers_layout = QVBoxLayout()
         
@@ -891,20 +1092,14 @@ class WebsiteScannerApp(QMainWindow):
         layout.addWidget(headers_group)
         
         # ===== SERVER INFORMATION =====
-        # server_group = QGroupBox("🖥️ THÔNG TIN SERVER")
         server_group = QGroupBox(self.tr("security.server_info", "🖥️ SERVER INFORMATION"))
+        server_group.setObjectName("serverGroup")
         server_layout = QFormLayout()
         
-        # self.server_label = QLabel("Chưa có dữ liệu")
-        # self.server_version_label = QLabel("Chưa có dữ liệu")
-        # self.directory_listing_label = QLabel("Chưa có dữ liệu")
         self.server_label = QLabel(self.tr("Chưa có dữ liệu", "No data"))
         self.server_version_label = QLabel(self.tr("Chưa có dữ liệu", "No data"))
         self.directory_listing_label = QLabel(self.tr("Chưa có dữ liệu", "No data"))
         
-        # server_layout.addRow("Server:", self.server_label)
-        # server_layout.addRow("Version:", self.server_version_label)
-        # server_layout.addRow("Directory Listing:", self.directory_listing_label)
         server_layout.addRow(
         self.tr("security.server", "Server:"), 
         self.server_label
@@ -930,6 +1125,7 @@ class WebsiteScannerApp(QMainWindow):
         # ===== SECURITY SCORE PROGRESS =====
         # score_group = QGroupBox("📈 ĐIỂM BẢO MẬT")
         score_group = QGroupBox(self.tr("comparison.security_score", "📈 SECURITY SCORE"))
+        score_group.setObjectName("scoreGroup")
         score_layout = QVBoxLayout()
         
         self.score_progress = SecurityScoreProgress()
@@ -952,6 +1148,7 @@ class WebsiteScannerApp(QMainWindow):
         
         # ===== COMPARISON WITH POPULAR SITES =====
         comparison_group = QGroupBox(self.tr("comparison.compare_with_popular", "🔍 COMPARE WITH POPULAR WEBSITES"))
+        comparison_group.setObjectName("comparisonGroup")
         # comparison_group = QGroupBox("🔍 SO SÁNH VỚI WEBSITE PHỔ BIẾN")
         comparison_layout = QVBoxLayout()
         
@@ -963,6 +1160,7 @@ class WebsiteScannerApp(QMainWindow):
         
         # ===== RECOMMENDATIONS =====
         recommendations_group = QGroupBox(self.tr("comparison.recommendations", "💡 IMPROVEMENT RECOMMENDATIONS"))
+        recommendations_group.setObjectName("recommendationsGroup")
         # recommendations_group = QGroupBox("💡 ĐỀ XUẤT CẢI THIỆN")
         recommendations_layout = QVBoxLayout()
         
@@ -986,6 +1184,7 @@ class WebsiteScannerApp(QMainWindow):
         
         # ===== SECURITY SUMMARY =====
         summary_group = QGroupBox(self.tr("details.security_summary", "⚠️ SECURITY WARNINGS SUMMARY"))
+        summary_group.setObjectName("summaryGroup")
         # summary_group = QGroupBox("⚠️ TỔNG HỢP CẢNH BÁO")
         summary_layout = QVBoxLayout()
         
@@ -1004,6 +1203,7 @@ class WebsiteScannerApp(QMainWindow):
         # ===== RAW DATA =====
         # raw_group = QGroupBox("📄 DỮ LIỆU THÔ")
         raw_group = QGroupBox(self.tr("details.raw_data", "📄 RAW DATA"))
+        raw_group.setObjectName("rawGroup") 
 
         raw_layout = QVBoxLayout()
         
@@ -1237,7 +1437,56 @@ class WebsiteScannerApp(QMainWindow):
     
         # Hiển thị
         self.basic_results_text.setPlainText("\n".join(new_content))
+    def update_menu_texts(self):
+        """Cập nhật text cho menu"""
+        try:
+            # Tìm và cập nhật từng menu
+            for action in self.menuBar().actions():
+                text = action.text()
+                
+                # File menu
+                if "📁" in text or "File" in text:
+                    action.setText(self.tr("menu.file", "📁 File"))
+                
+                # Help menu
+                elif "❓" in text or "Help" in text:
+                    action.setText(self.tr("menu.help", "❓ Help"))
+                
+                # Language menu
+                elif "🌐" in text or "Language" in text or "Ngôn ngữ" in text:
+                    action.setText(self.tr("menu.language", "🌐 Language"))
+        
+            # Cập nhật các action trong submenus
+            self.update_submenu_texts()
+            
+        except Exception as e:
+            print(f"Lỗi cập nhật menu texts: {e}")
 
+    def update_submenu_texts(self):
+        """Cập nhật text cho các action trong submenu"""
+        try:
+            for action in self.menuBar().actions():
+                menu = action.menu()
+                if menu:
+                    # File menu actions
+                    if "📁" in action.text() or "File" in action.text():
+                        for menu_action in menu.actions():
+                            text = menu_action.text()
+                            if "New Scan" in text or "Quét mới" in text:
+                                menu_action.setText(self.tr("menu.new_scan", "New Scan"))
+                            elif "Export Report" in text or "Xuất báo cáo" in text:
+                                menu_action.setText(self.tr("menu.export_report", "Export Report..."))
+                            elif "Exit" in text or "Thoát" in text:
+                                menu_action.setText(self.tr("menu.exit", "Exit"))
+                    
+                    # Help menu actions
+                    elif "❓" in action.text() or "Help" in action.text():
+                        for menu_action in menu.actions():
+                            text = menu_action.text()
+                            if "About" in text or "Giới thiệu" in text:
+                                menu_action.setText(self.tr("menu.about", "About"))
+        except Exception as e:
+            print(f"Lỗi cập nhật submenu texts: {e}")
     def setup_menu(self):
         menubar = self.menuBar()
         menubar.setNativeMenuBar(False)
@@ -1270,7 +1519,7 @@ class WebsiteScannerApp(QMainWindow):
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
 
-        language_menu = menubar.addMenu(self.tr("🌐 Language"))
+        language_menu = menubar.addMenu("🌐 Language")
     
         # Tạo submenu cho mỗi ngôn ngữ
         available_langs = self.lang_service.get_available_languages()
@@ -1286,7 +1535,6 @@ class WebsiteScannerApp(QMainWindow):
             
             language_menu.addAction(lang_action)
         
-    
     # ===== CORE SCANNING LOGIC =====
     
     def start_scan(self):
@@ -1858,11 +2106,6 @@ class WebsiteScannerApp(QMainWindow):
     
         # ===== THÔNG BÁO NẾU BASIC_CHECK KHÔNG CÓ SẴN =====
         if not BASIC_CHECK_AVAILABLE:
-            # warning_label = QLabel(
-            #     "⚠️ Module basic_check chưa sẵn sàng!\n"
-            #     "Vui lòng cài đặt dependencies:\n"
-            #     "pip install beautifulsoup4 requests lxml"
-            # )
             warning_label = QLabel(
             self.tr("basic_checks.no_module", "⚠️ Module basic_check not available!")
             )
@@ -1890,6 +2133,7 @@ class WebsiteScannerApp(QMainWindow):
         # ===== KẾT QUẢ QUÉT =====
         # results_group = QGroupBox("KẾT QUẢ QUÉT")
         results_group = QGroupBox(self.tr("basic_checks.results", "SCAN RESULTS"))
+        results_group.setObjectName("basicResultsGroup")
         results_layout = QVBoxLayout()
     
         # Chỉ cần 1 text edit cho tất cả kết quả
@@ -1932,8 +2176,6 @@ class WebsiteScannerApp(QMainWindow):
         
         layout.addWidget(button_container)
 
-        
-        
         # Kết nối signals từ AdvancedScanPanel
         if hasattr(self, 'advanced_panel'):
             self.advanced_panel.scanBasicChecks.connect(lambda url: self.start_basic_scan(url, "common_vulns"))
