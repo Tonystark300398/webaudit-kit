@@ -193,7 +193,7 @@ async def perform_scan(request: ScanRequest, background_tasks: BackgroundTasks):
         server = check_server_version(normalized_url)
         
         # Calculate Score
-        score, total_pts, achieved_pts = calculate_security_score(
+        score, total_points, achieved_points = calculate_security_score(
             https_check, headers, dirs, server
         )
         
@@ -228,7 +228,7 @@ async def perform_scan(request: ScanRequest, background_tasks: BackgroundTasks):
             directory_listing=dirs or [],
             server=server,
             score=score,
-            total_points=total_pts,
+            total_points=total_points,
             achieved_points=achieved_points,
             security_checks=security_checks,
             recommendations=recommendations,

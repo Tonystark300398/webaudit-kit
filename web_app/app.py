@@ -1,7 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 import uvicorn
 import os
 import sys
@@ -31,16 +30,15 @@ templates_dir = os.path.join(project_root, "web_app", "templates")
 # Mount static files
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
-# Templates
-templates = Jinja2Templates(directory=templates_dir)
-
 # Include routers
 app.include_router(scan.router, tags=["pages"])
 app.include_router(api.router, prefix="/api", tags=["api"])
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+    template_path = os.path.join(templates_dir, "index.html")
+    with open(template_path, 'r', encoding='utf-8') as f:
+        return f.read()
 
 if __name__ == "__main__":
     uvicorn.run("web_app.app:app", host="0.0.0.0", port=8000, reload=True)
