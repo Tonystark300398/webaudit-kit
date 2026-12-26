@@ -19,8 +19,8 @@ FAKE_RESULT = {
     "total_points": 100,
     "achieved_points": 70,
     "security_checks": {},
-    "recommendations": ["🔸 Thêm header: Content-Security-Policy (chống XSS)"],
-    "warnings": ["❌ Thiếu Header bảo mật: Content-Security-Policy"],
+    "recommendations": ["Add a Content-Security-Policy header to mitigate XSS."],
+    "warnings": ["Missing security header: Content-Security-Policy"],
     "timestamp": "00:00:00 01/01/2026",
 }
 

@@ -11,62 +11,62 @@ from typing import Any
 
 from webaudit import __version__
 
-DISCLAIMER = "Chỉ quét website bạn sở hữu hoặc được phép kiểm thử bằng văn bản."
+DISCLAIMER = "Only scan sites you own or have written permission to test."
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="webaudit",
-        description="Kiểm tra bảo mật cơ bản cho website. " + DISCLAIMER,
+        description="Basic website security audit. " + DISCLAIMER,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
-        "-v", "--verbose", action="count", default=0, help="ghi log chi tiết (-vv: debug)"
+        "-v", "--verbose", action="count", default=0, help="verbose logging (-vv for debug)"
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    scan = sub.add_parser("scan", help="quét một website")
-    scan.add_argument("target", help="tên miền hoặc URL, ví dụ example.com")
+    scan = sub.add_parser("scan", help="scan a website")
+    scan.add_argument("target", help="domain or URL, for example example.com")
     scan.add_argument(
         "--advanced",
         action="store_true",
-        help="chạy thêm các kiểm tra nâng cao (XSS, open redirect, file nhạy cảm...)",
+        help="also run the advanced checks (XSS, open redirect, sensitive files, ...)",
     )
     scan.add_argument(
         "-f",
         "--format",
         choices=("text", "json", "html", "pdf", "txt"),
         default="text",
-        help="định dạng đầu ra (mặc định: text ra màn hình)",
+        help="output format (default: text summary on stdout)",
     )
-    scan.add_argument("-o", "--output", help="ghi báo cáo vào tệp này")
+    scan.add_argument("-o", "--output", help="write the report to this file")
 
-    sub.add_parser("gui", help="mở ứng dụng giao diện (cần cài [gui])")
+    sub.add_parser("gui", help="open the desktop app (needs the [gui] extra)")
     return parser
 
 
 def _print_summary(result: dict[str, Any]) -> None:
     print(f"URL:            {result['url']}")
     print(f"HTTP:           {result['http_code']} ({result['response_time']} ms)")
-    print(f"HTTPS:          {'có' if result['https'] else 'không'}")
-    print(f"Điểm bảo mật:   {result['score']}/100")
-    print("Header bảo mật:")
+    print(f"HTTPS:          {'yes' if result['https'] else 'no'}")
+    print(f"Security score: {result['score']}/100")
+    print("Security headers:")
     for name, value in result["headers"].items():
-        print(f"  {'✔' if value else '✘'} {name}")
+        print(f"  [{'x' if value else ' '}] {name}")
     if result["directory_listing"]:
-        print("Thư mục bị liệt kê:")
+        print("Directory listings:")
         for url in result["directory_listing"]:
             print(f"  - {url}")
-    print("Cảnh báo:")
+    print("Warnings:")
     for warning in result["warnings"]:
         print(f"  {warning}")
     if result["recommendations"]:
-        print("Đề xuất:")
+        print("Recommendations:")
         for rec in result["recommendations"]:
             print(f"  {rec}")
     advanced = result.get("advanced")
     if advanced:
-        print("Nâng cao:")
+        print("Advanced:")
         for key in ("common_vulns", "xss_vulnerabilities", "open_redirects", "directory_listing"):
             print(f"  {key}: {len(advanced.get(key, []))}")
 
@@ -77,7 +77,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     try:
         result = run_basic_scan(args.target)
     except ScanError as exc:
-        print(f"Lỗi: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         return 2
 
     if args.advanced:
@@ -95,15 +95,15 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     from webaudit.reporting.exporter import ExportError, ReportExporter
 
     if not args.output:
-        print(f"Định dạng {args.format} cần --output <tệp>.", file=sys.stderr)
+        print(f"Format {args.format} needs --output <file>.", file=sys.stderr)
         return 2
     file_type = "txt" if args.format == "text" else args.format
     try:
         ReportExporter(result).export_report(args.output, file_type)
     except ExportError as exc:
-        print(f"Lỗi: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         return 1
-    print(f"Đã ghi báo cáo: {args.output}")
+    print(f"Report written: {args.output}")
     return 0
 
 

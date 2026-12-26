@@ -1,10 +1,14 @@
 # webaudit-kit
 
+[![CI](https://github.com/Tonystark300398/webaudit-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Tonystark300398/webaudit-kit/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Basic website security auditing for sites **you own or are authorised to test**: availability, HTTPS, security headers, exposed directory listings, server banner disclosure, and light, non-destructive checks for common web issues. Use it as a Python library, a command-line tool, or a PyQt6 desktop app. Reports export to PDF, HTML, JSON or TXT.
 
 > **Authorised use only.** The advanced checks send crafted requests (for example harmless XSS and open-redirect probes). Scanning systems without permission may be illegal. See [SECURITY.md](SECURITY.md).
 
-The interface and report text are in Vietnamese.
+![Dashboard](docs/screenshot-dashboard.png)
 
 ## Install
 
@@ -85,6 +89,7 @@ ReportExporter(result).export_report("report.json", "json")
 src/webaudit/
 ├─ cli.py               # `webaudit` command
 ├─ core/                # scanning logic, no GUI dependency
+│  ├─ findings.py       # Finding model shared by GUI, CLI and reports
 │  ├─ http.py           # shared User-Agent and timeouts
 │  ├─ status.py         # availability
 │  ├─ checks.py         # HTTPS, headers, directory listing, server banner
@@ -94,10 +99,10 @@ src/webaudit/
 │  └─ exporter.py       # PDF / HTML / JSON / TXT, raises ExportError
 └─ gui/                 # optional PyQt6 app
    ├─ app.py            # `webaudit-gui` entry point
-   ├─ workers.py        # QThreads that call webaudit.core
-   ├─ main_window.py
-   ├─ themes.py
-   └─ components/
+   ├─ workers.py        # scan thread and log bridge
+   ├─ main_window.py    # dashboard, findings, headers, activity log
+   ├─ theme.py          # colours and style sheet
+   └─ widgets.py        # score gauge, severity tiles and badges
 tests/                  # pytest, network calls are faked
 ```
 

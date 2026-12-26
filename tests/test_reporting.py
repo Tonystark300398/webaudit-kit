@@ -22,7 +22,9 @@ def test_export_formats(tmp_path, fmt):
     text = out.read_text(encoding="utf-8")
     assert "https://example.com" in text
     if fmt == "json":
-        assert json.loads(text)
+        data = json.loads(text)
+        assert data["summary"]["target"] == "https://example.com"
+        assert isinstance(data["findings"], list)
 
 
 def test_unsupported_format_raises(tmp_path):
@@ -35,3 +37,13 @@ def test_pdf_export(tmp_path):
     out = tmp_path / "report.pdf"
     ReportExporter(RESULTS).export_report(str(out), "pdf")
     assert out.read_bytes().startswith(b"%PDF")
+
+
+def test_reports_are_english_and_list_findings(tmp_path):
+    results = {**RESULTS, "https": False, "headers": {"Content-Security-Policy": None}}
+    out = tmp_path / "report.html"
+    ReportExporter(results).export_report(str(out), "html")
+    text = out.read_text(encoding="utf-8")
+    assert "Security assessment report" in text
+    assert "HTTPS not enforced" in text
+    assert "Missing Content-Security-Policy header" in text

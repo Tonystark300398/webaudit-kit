@@ -15,11 +15,16 @@ def main(argv: list[str] | None = None) -> int:
         print('PyQt6 is not installed. Run: pip install "webaudit-kit[gui]"', file=sys.stderr)
         return 1
 
-    from webaudit.gui.main_window import WebsiteScannerApp
+    from webaudit import __version__
+    from webaudit.gui.main_window import MainWindow
+    from webaudit.gui.theme import STYLESHEET
 
     app = QApplication(argv if argv is not None else sys.argv)
+    app.setApplicationName("webaudit-kit")
+    app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
-    window = WebsiteScannerApp()
+    app.setStyleSheet(STYLESHEET)
+    window = MainWindow()
     window.show()
     return app.exec()
 

@@ -4,6 +4,28 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-26
+
+### Changed
+- **English only.** Every message, finding, log line, CLI string and report is now in English.
+- **Redesigned desktop app**: dark theme, a top bar with target, scan profile, *Start scan* and
+  *Export report*, and a sidebar with four pages: *Dashboard* (score gauge, target details,
+  findings by severity, top findings), *Findings* (severity badges, text and severity filter,
+  detail pane), *Headers* and *Activity log* (live scanner log).
+- The app asks you to confirm you are authorised to test a target before its first scan.
+- Reports (HTML, PDF, TXT, JSON) are rebuilt around a ranked findings list with severity,
+  location, description, recommendation and evidence.
+- The advanced scanner logs through `logging` without decorative characters.
+
+### Added
+- `webaudit.core.findings`: one `Finding` model (High / Medium / Low / Info) shared by the GUI,
+  CLI and reports, with `collect_findings()` and `severity_counts()`.
+- GitHub Actions CI: lint (ruff, mypy), tests on Ubuntu and Windows with Python 3.10 to 3.13,
+  and a wheel build.
+
+### Removed
+- `gui/themes.py` and `gui/components/`, replaced by `gui/theme.py` and `gui/widgets.py`.
+
 ## [2.0.1] - 2026-12-26
 
 ### Fixed

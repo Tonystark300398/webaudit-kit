@@ -1,70 +1,73 @@
-"""Qt worker threads so scans never block the GUI. All scan logic lives in webaudit.core."""
+"""Background scan thread and a logging bridge so the GUI never blocks."""
 
 from __future__ import annotations
 
+import contextlib
+import logging
 from typing import Any
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
 from webaudit.core.advanced import AdvancedScanner
 from webaudit.core.scan import ScanError, run_basic_scan
 
+# (label, advanced checks). An empty tuple runs only the passive basic scan;
+# ("all",) runs every advanced check.
+PROFILES: list[tuple[str, tuple[str, ...]]] = [
+    ("Quick scan (passive)", ()),
+    ("Full scan (passive + active probes)", ("all",)),
+    ("Common vulnerabilities", ("common_vulnerabilities_scan",)),
+    ("Reflected XSS", ("basic_xss_scan",)),
+    ("Open redirect", ("open_redirect_scan",)),
+    ("Directory listing", ("directory_listing_scan",)),
+]
 
-class BasicScanThread(QThread):
-    """Runs :func:`webaudit.core.scan.run_basic_scan` in the background."""
 
-    scan_complete = pyqtSignal(dict)
-    scan_error = pyqtSignal(str)
+class ScanThread(QThread):
+    """Runs the basic scan and, depending on the profile, advanced checks."""
 
-    def __init__(self, url: str) -> None:
+    progress = pyqtSignal(str)
+    completed = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, target: str, checks: tuple[str, ...] = ()) -> None:
         super().__init__()
-        self.url = url
+        self.target = target
+        self.checks = checks
 
     def run(self) -> None:
         try:
-            self.scan_complete.emit(run_basic_scan(self.url))
+            self.progress.emit("Running passive checks...")
+            result: dict[str, Any] = run_basic_scan(self.target)
+            if self.checks:
+                self.progress.emit("Running active probes...")
+                scanner = AdvancedScanner(result["url"])
+                if "all" in self.checks:
+                    result["advanced"] = scanner.scan_all()
+                else:
+                    for method in self.checks:
+                        getattr(scanner, method)()
+                    result["advanced"] = scanner.results
+            self.completed.emit(result)
         except ScanError as exc:
-            self.scan_error.emit(str(exc))
+            self.failed.emit(str(exc))
         except Exception as exc:  # keep the GUI alive on unexpected errors
-            self.scan_error.emit(f"Lỗi: {exc}")
+            logging.getLogger(__name__).exception("scan failed")
+            self.failed.emit(f"Unexpected error: {exc}")
 
 
-_ADVANCED_STEPS: dict[str, tuple[str, str]] = {
-    "common_vulns": ("common_vulnerabilities_scan", "Đang quét lỗi phổ biến..."),
-    "xss": ("basic_xss_scan", "Đang quét XSS cơ bản..."),
-    "open_redirect": ("open_redirect_scan", "Đang quét Open Redirect..."),
-    "directory": ("directory_listing_scan", "Đang quét Directory Listing..."),
-}
+class _Emitter(QObject):
+    message = pyqtSignal(str)
 
 
-class AdvancedScanThread(QThread):
-    """Runs one or all :class:`webaudit.core.advanced.AdvancedScanner` checks."""
+class QtLogHandler(logging.Handler):
+    """Forwards log records to the GUI thread through a Qt signal."""
 
-    scan_complete = pyqtSignal(dict, str)  # results, scan_type
-    scan_error = pyqtSignal(str, str)  # error, scan_type
-    scan_progress = pyqtSignal(str, str)  # message, scan_type
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.emitter = _Emitter()
+        self.setFormatter(logging.Formatter("%(asctime)s  %(levelname)-7s %(message)s", "%H:%M:%S"))
 
-    def __init__(self, url: str, scan_type: str = "all") -> None:
-        super().__init__()
-        self.url = url
-        self.scan_type = scan_type
-        self.scanner: AdvancedScanner | None = None
-
-    def run(self) -> None:
-        try:
-            self.scanner = AdvancedScanner(self.url)
-            results: dict[str, Any]
-            if self.scan_type == "all":
-                self.scan_progress.emit("Đang quét tất cả tính năng...", self.scan_type)
-                results = self.scanner.scan_all()
-            elif self.scan_type in _ADVANCED_STEPS:
-                method, message = _ADVANCED_STEPS[self.scan_type]
-                self.scan_progress.emit(message, self.scan_type)
-                getattr(self.scanner, method)()
-                results = self.scanner.results
-            else:
-                self.scan_error.emit(f"Loại quét không hợp lệ: {self.scan_type}", self.scan_type)
-                return
-            self.scan_complete.emit(results, self.scan_type)
-        except Exception as exc:  # keep the GUI alive on unexpected errors
-            self.scan_error.emit(f"Lỗi khi quét: {exc}", self.scan_type)
+    def emit(self, record: logging.LogRecord) -> None:
+        with contextlib.suppress(RuntimeError):  # emitter deleted while the app closes
+            self.emitter.message.emit(self.format(record))
