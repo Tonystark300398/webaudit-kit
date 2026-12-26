@@ -25,11 +25,11 @@ class AdvancedScanner:
 
     def __init__(self, target_url: str, timeout: int = 10):
         """
-        Khởi tạo scanner
+        Create a scanner.
 
         Args:
-            target_url: URL mục tiêu cần kiểm tra
-            timeout: Thời gian timeout cho request (giây)
+            target_url: URL of the site to check
+            timeout: request timeout in seconds
         """
         self.target_url = target_url.rstrip("/")
         self.timeout = timeout
@@ -56,73 +56,73 @@ class AdvancedScanner:
 
     def scan_all(self) -> dict:
         """
-        Thực hiện tất cả các kiểm tra
+        Run every advanced check.
 
         Returns:
-            dict: Kết quả tất cả các kiểm tra
+            dict: the collected results
         """
-        log.info(f"[*] Bắt đầu quét: {self.target_url}")
+        log.info("advanced scan started: %s", self.target_url)
         log.info("-" * 60)
 
-        # 1. Quét lỗi phổ biến (Dành cho Admin)
-        log.info("\n[1/5] 🔍 QUÉT LỖI PHỔ BIẾN")
+        # 1. Common misconfigurations
+        log.info("[1/5] common vulnerabilities")
         self.common_vulnerabilities_scan()
 
-        # 2. Kiểm tra XSS cơ bản (Dành cho Admin)
-        log.info("\n[2/5] 🎯 KIỂM TRA LỖI XSS CƠ BẢN")
+        # 2. Reflected XSS
+        log.info("[2/5] reflected XSS")
         self.basic_xss_scan()
 
-        # 3. Kiểm tra Open Redirect (Dành cho Admin)
-        log.info("\n[3/5] 🔄 KIỂM TRA LỖI OPEN REDIRECT")
+        # 3. Open redirect
+        log.info("[3/5] open redirect")
         self.open_redirect_scan()
 
-        # 4. Kiểm tra Directory Listing (Dành cho User)
-        log.info("\n[4/5] 📁 KIỂM TRA LỖI LIỆT KÊ THƯ MỤC")
+        # 4. Directory listing
+        log.info("[4/5] directory listing")
         self.directory_listing_scan()
 
-        # 5. Kiểm tra cơ bản
-        log.info("\n[5/5] ⚙️ KIỂM TRA CẤU HÌNH CƠ BẢN")
+        # 5. Basic configuration
+        log.info("[5/5] basic configuration")
         self.basic_configuration_checks()
 
         log.info(f"\n{'=' * 60}")
-        log.info(f"[✓] HOÀN THÀNH QUÉT: {self.target_url}")
+        log.info("advanced scan finished: %s", self.target_url)
         log.info("=" * 60)
 
-        # In báo cáo chi tiết
+        # Log a summary
         self.print_detailed_report()
 
         return self.results
 
     def common_vulnerabilities_scan(self):
-        """Quét các lỗ hổng phổ biến"""
-        log.info("  └─ Đang kiểm tra các lỗ hổng phổ biến...")
+        """Check for common vulnerabilities and misconfigurations."""
+        log.info("checking common vulnerabilities")
 
         try:
-            # 1. Kiểm tra HTTP Methods nguy hiểm
-            log.info("    ├─ Kiểm tra HTTP Methods nguy hiểm...")
+            # 1. Dangerous HTTP methods
+            log.info("checking HTTP methods")
             self.check_dangerous_methods()
 
-            # 2. Kiểm tra file nhạy cảm
-            log.info("    ├─ Kiểm tra file nhạy cảm...")
+            # 2. Sensitive files
+            log.info("checking sensitive files")
             self.check_sensitive_files()
 
-            # 3. Kiểm tra information leakage
-            log.info("    ├─ Kiểm tra rò rỉ thông tin...")
+            # 3. Information leakage
+            log.info("checking information leakage")
             self.check_information_leakage()
 
-            # 4. Kiểm tra SQL Injection cơ bản
-            log.info("    ├─ Kiểm tra SQL Injection cơ bản...")
+            # 4. SQL error signatures
+            log.info("checking SQL error signatures")
             self.basic_sql_injection_check()
 
-            # 5. Kiểm tra CORS misconfiguration
-            log.info("    └─ Kiểm tra cấu hình CORS...")
+            # 5. CORS configuration
+            log.info("checking CORS configuration")
             self.check_cors_configuration()
 
         except Exception as e:
-            self.results["warnings"].append(f"Lỗi khi quét vulnerabilities: {e!s}")
+            self.results["warnings"].append(f"Common vulnerability checks failed: {e!s}")
 
     def check_dangerous_methods(self):
-        """Kiểm tra các HTTP Methods nguy hiểm"""
+        """Report HTTP methods that should normally be disabled."""
         dangerous_methods = ["PUT", "DELETE", "TRACE", "OPTIONS", "PATCH"]
         enabled_methods = []
 
@@ -139,24 +139,24 @@ class AdvancedScanner:
                     {
                         "type": "DANGEROUS_HTTP_METHODS",
                         "severity": "MEDIUM",
-                        "description": f"Phát hiện methods nguy hiểm được enabled: {', '.join(enabled_methods)}",
+                        "description": f"Potentially dangerous HTTP methods are enabled: {', '.join(enabled_methods)}",
                         "details": {
                             "methods_found": enabled_methods,
                             "full_allowed_methods": allowed_methods,
                         },
-                        "risk": "Kẻ tấn công có thể sử dụng các methods này để thay đổi hoặc xóa dữ liệu",
-                        "recommendation": "Vô hiệu hóa các methods không cần thiết trên server configuration",
+                        "risk": "An attacker may use these methods to modify or delete resources.",
+                        "recommendation": "Disable HTTP methods the application does not need in the web server configuration.",
                     }
                 )
-                log.info(f"      ⚠️ Phát hiện: Methods nguy hiểm: {', '.join(enabled_methods)}")
+                log.warning("dangerous HTTP methods enabled: %s", ", ".join(enabled_methods))
             else:
-                log.info("      ✓ Không phát hiện methods nguy hiểm")
+                log.info("no dangerous HTTP methods")
 
         except Exception as e:
-            log.info(f"      ✗ Không thể kiểm tra HTTP methods: {e!s}")
+            log.info("could not check HTTP methods: %s", e)
 
     def check_sensitive_files(self):
-        """Kiểm tra các file cấu hình nhạy cảm"""
+        """Look for configuration, backup and VCS files that are publicly reachable."""
         sensitive_files = [
             ".env",
             ".git/config",
@@ -179,7 +179,7 @@ class AdvancedScanner:
         ]
 
         found_files = []
-        log.info(f"      ├─ Quét {len(sensitive_files)} file nhạy cảm...")
+        log.info("probing %d sensitive paths", len(sensitive_files))
 
         for file in sensitive_files:
             test_url = f"{self.target_url}/{file}"
@@ -188,7 +188,7 @@ class AdvancedScanner:
                 # 200 and not a soft-404 page
                 if response.status_code == 200 and not self.is_error_page(response.text):
                     found_files.append(file)
-                    log.info(f"      │  ⚠️ Tìm thấy: {file}")
+                    log.warning("sensitive file reachable: %s", file)
             except requests.exceptions.RequestException:
                 continue
 
@@ -197,47 +197,47 @@ class AdvancedScanner:
                 {
                     "type": "SENSITIVE_FILES_EXPOSED",
                     "severity": "HIGH",
-                    "description": f"Phát hiện {len(found_files)} file nhạy cảm có thể truy cập công khai",
+                    "description": f"{len(found_files)} sensitive file(s) are publicly reachable",
                     "details": {"files_found": found_files, "total_scanned": len(sensitive_files)},
-                    "risk": "Kẻ tấn công có thể truy cập thông tin cấu hình, mã nguồn, hoặc backup database",
-                    "recommendation": "Chặn truy cập đến các file cấu hình và backup trong web server configuration",
+                    "risk": "Attackers may read configuration, source code or database backups.",
+                    "recommendation": "Block access to configuration, backup and VCS files in the web server configuration.",
                 }
             )
-            log.info(f"      └─ ⚠️ PHÁT HIỆN NGUY HIỂM: {len(found_files)} file nhạy cảm!")
+            log.warning("%d sensitive file(s) found", len(found_files))
         else:
-            log.info("      └─ ✓ Không tìm thấy file nhạy cảm")
+            log.info("no sensitive files found")
 
     def check_information_leakage(self):
-        """Kiểm tra rò rỉ thông tin"""
-        log.info("      ├─ Kiểm tra rò rỉ thông tin...")
+        """Look for version banners, debug comments and error messages."""
+        log.info("checking information leakage")
 
         try:
             response = self.session.get(self.target_url, timeout=self.timeout)
 
-            # Kiểm tra headers
+            # Response headers
             headers = response.headers
             info_leaks = []
 
-            # 1. Server header với version
+            # 1. Server header with a version number
             if "Server" in headers:
                 server_info = headers["Server"]
                 self.results["basic_checks"]["server_info"] = server_info
 
-                # Cảnh báo nếu hiển thị phiên bản chi tiết
+                # Flag it when a version number is shown
                 version_match = re.search(r"(\d+\.\d+(\.\d+)?)", server_info)
                 if version_match:
                     info_leaks.append(f"Server version: {server_info}")
-                    log.info(f"      │  ⚠️ Tiết lộ server version: {server_info}")
+                    log.warning("server version disclosed: %s", server_info)
 
             # 2. X-Powered-By header
             if "X-Powered-By" in headers:
                 info_leaks.append(f"X-Powered-By: {headers['X-Powered-By']}")
-                log.info(f"      │  ⚠️ Tiết lộ công nghệ: {headers['X-Powered-By']}")
+                log.warning("technology disclosed: %s", headers["X-Powered-By"])
 
-            # 3. Kiểm tra trong HTML
+            # 3. HTML body
             soup = BeautifulSoup(response.text, "html.parser")
 
-            # Tìm comment chứa thông tin nhạy cảm
+            # Comments that look sensitive
             comments = soup.find_all(string=lambda text: isinstance(text, str) and "<!--" in text)
             sensitive_patterns = [
                 r"database",
@@ -261,9 +261,9 @@ class AdvancedScanner:
 
             if sensitive_comments:
                 info_leaks.append(f"Sensitive comments found: {len(sensitive_comments)}")
-                log.info("      │  ⚠️ Phát hiện comment nhạy cảm trong HTML")
+                log.warning("sensitive-looking HTML comment found")
 
-            # 4. Kiểm tra error messages
+            # 4. Error messages
             error_patterns = [
                 r"error",
                 r"warning",
@@ -284,14 +284,14 @@ class AdvancedScanner:
 
             if error_messages:
                 info_leaks.append(f"Error messages: {', '.join(error_messages[:3])}")
-                log.info(f"      │  ⚠️ Phát hiện thông báo lỗi: {', '.join(error_messages[:3])}")
+                log.warning("error messages found: %s", ", ".join(error_messages[:3]))
 
             if info_leaks:
                 self.results["common_vulns"].append(
                     {
                         "type": "INFORMATION_LEAKAGE",
                         "severity": "LOW",
-                        "description": f"Phát hiện {len(info_leaks)} điểm rò rỉ thông tin",
+                        "description": f"{len(info_leaks)} information disclosure issue(s) found",
                         "details": {
                             "leaks_found": info_leaks,
                             "sensitive_comments": sensitive_comments[:3]
@@ -299,18 +299,18 @@ class AdvancedScanner:
                             else [],
                             "error_messages": error_messages,
                         },
-                        "risk": "Thông tin tiết lộ có thể giúp kẻ tấn công hiểu rõ hệ thống và tìm điểm yếu",
-                        "recommendation": "Ẩn server headers, remove debug comments, và cấu hình error pages",
+                        "risk": "Disclosed details help attackers fingerprint the stack and find known weaknesses.",
+                        "recommendation": "Hide version banners, remove debug comments and use generic error pages.",
                     }
                 )
             else:
-                log.info("      └─ ✓ Không phát hiện rò rỉ thông tin nghiêm trọng")
+                log.info("no significant information leakage")
 
         except Exception as e:
-            log.info(f"      └─ ✗ Lỗi kiểm tra information leakage: {e!s}")
+            log.info("information leakage check failed: %s", e)
 
     def basic_sql_injection_check(self):
-        """Kiểm tra SQL Injection cơ bản"""
+        """Submit forms with quote payloads and look for database error signatures."""
         test_payloads = [
             "'",
             "''",
@@ -322,9 +322,9 @@ class AdvancedScanner:
             "1 AND 1=2",
         ]
 
-        log.info("      ├─ Kiểm tra SQL Injection...")
+        log.info("checking forms for SQL error signatures")
 
-        # Tìm forms trong trang
+        # Forms on the page
         try:
             response = self.session.get(self.target_url, timeout=self.timeout)
             soup = BeautifulSoup(response.text, "html.parser")
@@ -336,7 +336,7 @@ class AdvancedScanner:
                 action = form.get("action", "")
                 method = form.get("method", "get").lower()
 
-                # Lấy tất cả input fields
+                # All input fields
                 inputs = form.find_all("input")
                 params = {}
 
@@ -348,7 +348,7 @@ class AdvancedScanner:
                 if not params:
                     continue
 
-                # Test với từng payload
+                # Try each payload
                 for payload in test_payloads:
                     test_params = params.copy()
                     for key in test_params:
@@ -368,7 +368,7 @@ class AdvancedScanner:
                                 timeout=self.timeout,
                             )
 
-                        # Phân tích response cho SQL errors
+                        # Look for SQL error signatures in the response
                         sql_errors = [
                             r"sql",
                             r"mysql",
@@ -393,7 +393,9 @@ class AdvancedScanner:
                                     }
                                 )
                                 log.info(
-                                    f"      │  ⚠️ Phát hiện SQLi: form {action} với payload '{payload[:20]}...'"
+                                    "possible SQL injection: form %s with payload %r",
+                                    action,
+                                    payload[:20],
                                 )
                                 break
 
@@ -406,32 +408,32 @@ class AdvancedScanner:
                     {
                         "type": "POTENTIAL_SQL_INJECTION",
                         "severity": "HIGH",
-                        "description": f"Phát hiện {len(vulnerable_forms)} form có dấu hiệu SQL Injection",
+                        "description": f"{len(vulnerable_forms)} form(s) returned database error signatures",
                         "details": {
                             "vulnerable_forms": vulnerable_forms,
                             "payloads_used": test_payloads,
                         },
-                        "risk": "Kẻ tấn công có thể truy cập, sửa đổi, hoặc xóa dữ liệu trong database",
-                        "recommendation": "Sử dụng parameterized queries, input validation, và prepared statements",
+                        "risk": "SQL injection can let attackers read, change or delete database data.",
+                        "recommendation": "Use parameterized queries or prepared statements and validate input.",
                     }
                 )
-                log.info(f"      └─ ⚠️ PHÁT HIỆN NGUY HIỂM: {len(vulnerable_forms)} form có SQLi!")
+                log.warning("%d form(s) with SQL error signatures", len(vulnerable_forms))
             else:
-                log.info("      └─ ✓ Không phát hiện SQL Injection")
+                log.info("no SQL error signatures")
 
         except Exception as e:
-            log.info(f"      └─ ✗ Lỗi kiểm tra SQL Injection: {e!s}")
+            log.info("SQL error signature check failed: %s", e)
 
     def check_cors_configuration(self):
-        """Kiểm tra cấu hình CORS"""
-        log.info("      ├─ Kiểm tra cấu hình CORS...")
+        """Check whether CORS allows any origin or reflects the request origin."""
+        log.info("checking CORS headers")
 
         try:
-            # Gửi request với Origin header
+            # Send a request with a foreign Origin header
             headers = {"Origin": "https://evil.com"}
             response = self.session.get(self.target_url, headers=headers, timeout=self.timeout)
 
-            # Kiểm tra CORS headers
+            # Inspect the CORS response headers
             if "Access-Control-Allow-Origin" in response.headers:
                 acao = response.headers["Access-Control-Allow-Origin"]
 
@@ -440,35 +442,35 @@ class AdvancedScanner:
                         {
                             "type": "CORS_MISCONFIGURATION",
                             "severity": "MEDIUM",
-                            "description": "CORS được cấu hình cho phép tất cả origins (*)",
+                            "description": "CORS allows any origin (Access-Control-Allow-Origin: *)",
                             "details": {"header_value": acao, "test_origin": "https://evil.com"},
-                            "risk": "Kẻ tấn công có thể thực hiện cross-origin requests từ bất kỳ domain nào",
-                            "recommendation": "Giới hạn Access-Control-Allow-Origin đến domains cụ thể, chỉ các domain tin cậy",
+                            "risk": "Any website can read responses from this origin in a visitor's browser.",
+                            "recommendation": "Restrict Access-Control-Allow-Origin to an explicit list of trusted origins.",
                         }
                     )
-                    log.info("      │  ⚠️ CORS cho phép tất cả origins (*)")
+                    log.warning("CORS allows any origin")
                 elif "evil.com" in acao or acao == "https://evil.com":
                     self.results["common_vulns"].append(
                         {
                             "type": "CORS_MISCONFIGURATION",
                             "severity": "HIGH",
-                            "description": "CORS reflect origin từ request (Reflected Origin)",
+                            "description": "CORS reflects the request Origin header",
                             "details": {"header_value": acao, "test_origin": "https://evil.com"},
-                            "risk": "Kẻ tấn công có thể lừa người dùng truy cập domain độc hại để thực hiện request",
-                            "recommendation": "Không reflect origin từ request, sử dụng whitelist domains cụ thể",
+                            "risk": "A malicious site can make authenticated cross-origin requests on behalf of visitors.",
+                            "recommendation": "Do not echo the Origin header; validate it against an allow-list.",
                         }
                     )
-                    log.info(f"      │  ⚠️ CORS reflect origin: {acao}")
+                    log.warning("CORS reflects origin: %s", acao)
                 else:
-                    log.info("      │  ✓ CORS được cấu hình đúng")
+                    log.info("CORS configuration looks fine")
             else:
-                log.info("      └─ ✓ Không có CORS header (an toàn)")
+                log.info("no CORS header")
 
         except Exception as e:
-            log.info(f"      └─ ✗ Lỗi kiểm tra CORS: {e!s}")
+            log.info("CORS check failed: %s", e)
 
     def basic_xss_scan(self):
-        """Kiểm tra lỗi XSS cơ bản"""
+        """Send harmless marker payloads and check whether they are reflected unencoded."""
         xss_payloads = [
             '<script>alert("XSS")</script>',
             '<img src=x onerror=alert("XSS")>',
@@ -480,22 +482,22 @@ class AdvancedScanner:
             '<iframe src="javascript:alert(`XSS`)">',
         ]
 
-        log.info("  └─ Đang kiểm tra XSS cơ bản...")
+        log.info("checking reflected XSS")
 
-        # Thu thập các điểm có thể inject
+        # Collect parameters that can carry input
         injection_points = self._collect_injection_points()
 
-        log.info(f"    ├─ Tìm thấy {len(injection_points)} điểm có thể inject")
+        log.info("%d injection point(s) found", len(injection_points))
 
         found_xss = []
 
-        for i, point in enumerate(injection_points[:15]):  # Giới hạn số điểm test
+        for i, point in enumerate(injection_points[:15]):  # test at most 15 points
             point_type, url, param_name, _param_value = point
 
             if i % 5 == 0:
-                log.info(f"    │  Đang test điểm {i + 1}/{min(15, len(injection_points))}...")
+                log.debug("testing point %d/%d", i + 1, min(15, len(injection_points)))
 
-            for payload in xss_payloads[:3]:  # Test với 3 payload đầu
+            for payload in xss_payloads[:3]:  # first 3 payloads only
                 try:
                     if point_type == "GET":
                         params = {param_name: payload}
@@ -506,7 +508,7 @@ class AdvancedScanner:
                     else:
                         continue
 
-                    # Kiểm tra payload có được reflect không
+                    # Is the payload reflected as-is?
                     if payload in response.text:
                         found_xss.append(
                             {
@@ -517,8 +519,8 @@ class AdvancedScanner:
                                 "response_preview": response.text[:100],
                             }
                         )
-                        log.info(f"    │  ⚠️ Phát hiện XSS: {param_name} trên {url}")
-                        break  # Chỉ cần 1 payload thành công cho mỗi điểm
+                        log.warning("reflected XSS: %s on %s", param_name, url)
+                        break  # one hit per point is enough
 
                 except Exception as exc:
                     log.debug("probe failed: %s", exc)
@@ -526,23 +528,23 @@ class AdvancedScanner:
 
         if found_xss:
             self.results["xss_vulnerabilities"] = found_xss
-            log.info(f"    └─ ⚠️ PHÁT HIỆN: {len(found_xss)} điểm XSS!")
+            log.warning("%d reflected XSS point(s)", len(found_xss))
         else:
-            log.info("    └─ ✓ Không phát hiện XSS reflected")
+            log.info("no reflected XSS")
 
     def _collect_injection_points(self) -> list[tuple]:
-        """Thu thập các điểm có thể inject (parameters)"""
+        """Collect query and form parameters that can carry input."""
         injection_points = []
 
         try:
-            # 1. GET parameters từ URL
+            # 1. Query parameters of the target URL
             parsed_url = urllib.parse.urlparse(self.target_url)
             query_params = urllib.parse.parse_qs(parsed_url.query)
 
             for param in query_params:
                 injection_points.append(("GET", self.target_url, param, query_params[param][0]))
 
-            # 2. Thu thập từ forms
+            # 2. Form fields
             response = self.session.get(self.target_url, timeout=self.timeout)
             soup = BeautifulSoup(response.text, "html.parser")
 
@@ -560,7 +562,7 @@ class AdvancedScanner:
                         value = inp.get("value", "")
                         injection_points.append((method.upper(), form_url, name, value))
 
-            # 3. Tìm các link có parameters
+            # 3. Links with query parameters
             links = soup.find_all("a", href=True)
             for link in links:
                 href = link["href"]
@@ -578,7 +580,7 @@ class AdvancedScanner:
         return injection_points
 
     def open_redirect_scan(self):
-        """Kiểm tra lỗi Open Redirect"""
+        """Check redirect-like parameters for redirects to an external domain."""
 
         test_urls = [
             "https://evil.com",
@@ -588,19 +590,19 @@ class AdvancedScanner:
             "javascript:alert(1)",
         ]
 
-        log.info("  └─ Đang kiểm tra Open Redirect...")
+        log.info("checking open redirect")
 
-        # Thu thập các parameter có thể redirect
+        # Collect redirect-like parameters
         redirect_points = self._collect_redirect_points()
 
-        log.info(f"    ├─ Tìm thấy {len(redirect_points)} điểm redirect")
+        log.info("%d redirect parameter(s) found", len(redirect_points))
 
         found_redirects = []
 
-        for point in redirect_points[:10]:  # Giới hạn test
+        for point in redirect_points[:10]:  # test at most 10
             param_type, url, param_name, _original_value = point
 
-            for test_url in test_urls[:2]:  # Test với 2 URL đầu
+            for test_url in test_urls[:2]:  # first 2 targets only
                 try:
                     if param_type == "GET":
                         params = {param_name: test_url}
@@ -615,11 +617,11 @@ class AdvancedScanner:
                     else:
                         continue
 
-                    # Kiểm tra redirect
+                    # Redirect response?
                     if response.status_code in [301, 302, 303, 307, 308]:
                         location = response.headers.get("Location", "")
 
-                        # Kiểm tra xem redirect đến external domain
+                        # Does it point to the external test domain?
                         if test_url in location or "evil.com" in location:
                             found_redirects.append(
                                 {
@@ -630,9 +632,7 @@ class AdvancedScanner:
                                     "status_code": response.status_code,
                                 }
                             )
-                            log.info(
-                                f"    │  ⚠️ Phát hiện Open Redirect: {param_name} -> {location[:50]}"
-                            )
+                            log.info("open redirect: %s -> %s", param_name, location[:50])
                             break
 
                 except Exception as exc:
@@ -641,19 +641,19 @@ class AdvancedScanner:
 
         if found_redirects:
             self.results["open_redirects"] = found_redirects
-            log.info(f"    └─ ⚠️ PHÁT HIỆN: {len(found_redirects)} điểm Open Redirect!")
+            log.warning("%d open redirect(s)", len(found_redirects))
         else:
-            log.info("    └─ ✓ Không phát hiện Open Redirect")
+            log.info("no open redirect")
 
     def _collect_redirect_points(self) -> list[tuple]:
-        """Thu thập các parameter có thể dùng để redirect"""
+        """Collect parameters whose names suggest a redirect target."""
         redirect_points = []
 
         try:
             response = self.session.get(self.target_url, timeout=self.timeout)
             soup = BeautifulSoup(response.text, "html.parser")
 
-            # 1. Tìm trong URL hiện tại
+            # 1. Query parameters of the target URL
             parsed_url = urllib.parse.urlparse(self.target_url)
             query_params = urllib.parse.parse_qs(parsed_url.query)
 
@@ -662,7 +662,7 @@ class AdvancedScanner:
                 if any(keyword in param.lower() for keyword in redirect_keywords):
                     redirect_points.append(("GET", self.target_url, param, query_params[param][0]))
 
-            # 2. Tìm trong forms
+            # 2. Form fields
             forms = soup.find_all("form")
             for form in forms:
                 action = form.get("action", "")
@@ -678,7 +678,7 @@ class AdvancedScanner:
                             value = inp.get("value", "")
                             redirect_points.append((method.upper(), form_url, name, value))
 
-            # 3. Tìm trong links
+            # 3. Links
             links = soup.find_all("a", href=True)
             for link in links:
                 href = link["href"]
@@ -697,7 +697,7 @@ class AdvancedScanner:
         return redirect_points
 
     def directory_listing_scan(self):
-        """Kiểm tra lỗi liệt kê thư mục"""
+        """Check common directories for auto-generated index pages."""
         common_directories = [
             "",
             "admin",
@@ -730,7 +730,7 @@ class AdvancedScanner:
             "cgi-bin",
         ]
 
-        log.info("  └─ Đang kiểm tra Directory Listing...")
+        log.info("checking directory listing")
 
         found_listings = []
 
@@ -738,12 +738,12 @@ class AdvancedScanner:
             test_url = f"{self.target_url}/{directory}" if directory else self.target_url
 
             if i % 10 == 0:
-                log.info(f"    ├─ Đang test thư mục {i + 1}/{len(common_directories)}...")
+                log.debug("testing directory %d/%d", i + 1, len(common_directories))
 
             try:
                 response = self.session.get(test_url, timeout=self.timeout)
 
-                # Các dấu hiệu của directory listing
+                # Typical directory index markers
                 indicators = [
                     "<title>Index of /",
                     "<h1>Index of /",
@@ -765,7 +765,7 @@ class AdvancedScanner:
                                 "response_code": response.status_code,
                             }
                         )
-                        log.info(f"    │  ⚠️ Phát hiện Directory Listing: {test_url}")
+                        log.warning("directory listing: %s", test_url)
                         break
 
             except Exception as exc:
@@ -774,31 +774,33 @@ class AdvancedScanner:
 
         if found_listings:
             self.results["directory_listing"] = found_listings
-            log.info(f"    └─ ⚠️ PHÁT HIỆN: {len(found_listings)} thư mục có listing!")
+            log.warning("%d directory listing(s)", len(found_listings))
         else:
-            log.info("    └─ ✓ Không phát hiện Directory Listing")
+            log.info("no directory listing")
 
     def basic_configuration_checks(self):
-        """Kiểm tra cấu hình cơ bản"""
-        log.info("  └─ Đang kiểm tra cấu hình cơ bản...")
+        """Record response time, status, HTTPS use and missing security headers."""
+        log.info("checking basic configuration")
 
         try:
             response = self.session.get(self.target_url, timeout=self.timeout)
 
-            log.info(f"    ├─ Response time: {response.elapsed.total_seconds():.2f}s")
-            log.info(f"    ├─ HTTP Status: {response.status_code}")
+            log.info("response time: %.2fs", response.elapsed.total_seconds())
+            log.info("HTTP status: %s", response.status_code)
 
             # 1. HTTPS
             is_https = self.target_url.startswith("https://")
             self.results["basic_checks"]["https"] = is_https
 
             if not is_https:
-                self.results["recommendations"].append("Sử dụng HTTPS để bảo vệ dữ liệu truyền tải")
-                log.info("    ├─ ⚠️ WARNING: Sử dụng HTTP thay vì HTTPS")
+                self.results["recommendations"].append(
+                    "Serve the site over HTTPS to protect data in transit."
+                )
+                log.warning("site is served over HTTP, not HTTPS")
             else:
-                log.info("    ├─ ✓ Đang sử dụng HTTPS")
+                log.info("site uses HTTPS")
 
-            # 2. HTTP Headers bảo mật
+            # 2. Security headers
             headers = response.headers
 
             security_headers = {
@@ -821,17 +823,17 @@ class AdvancedScanner:
             self.results["basic_checks"]["security_headers"] = security_headers
 
             if missing_headers:
-                log.info(f"    ├─ ⚠️ Thiếu security headers: {', '.join(missing_headers[:3])}")
+                log.warning("missing security headers: %s", ", ".join(missing_headers[:3]))
                 self.results["recommendations"].append(
-                    f"Thêm các security headers: {', '.join(missing_headers[:3])}"
+                    f"Add security headers: {', '.join(missing_headers[:3])}"
                 )
             else:
-                log.info("    ├─ ✓ Tất cả security headers đã được cấu hình")
+                log.info("all checked security headers are set")
 
             # 3. Server software
             if "Server" in headers:
                 self.results["basic_checks"]["server"] = headers["Server"]
-                log.info(f"    ├─ Server: {headers['Server']}")
+                log.info("server: %s", headers["Server"])
 
             # 4. Response code
             self.results["basic_checks"]["http_status"] = response.status_code
@@ -839,21 +841,21 @@ class AdvancedScanner:
             # 5. Response time
             self.results["basic_checks"]["response_time"] = response.elapsed.total_seconds()
 
-            log.info("    └─ ✓ Kiểm tra cấu hình hoàn thành")
+            log.info("basic configuration check done")
 
         except Exception as e:
-            log.info(f"    └─ ✗ Lỗi kiểm tra cấu hình: {e!s}")
-            self.results["warnings"].append(f"Lỗi kiểm tra cấu hình: {e!s}")
+            log.info("basic configuration check failed: %s", e)
+            self.results["warnings"].append(f"Basic configuration check failed: {e!s}")
 
     def _make_absolute_url(self, url: str) -> str:
-        """Chuyển relative URL thành absolute URL"""
+        """Turn a relative URL into an absolute one."""
         if not url:
             return self.target_url
 
         if url.startswith("http://") or url.startswith("https://"):
             return url
         elif url.startswith("/"):
-            # Lấy base URL
+            # Base URL
             parsed = urllib.parse.urlparse(self.target_url)
             base_url = f"{parsed.scheme}://{parsed.netloc}"
             return base_url + url
@@ -861,7 +863,7 @@ class AdvancedScanner:
             return f"{self.target_url}/{url}"
 
     def is_error_page(self, content: str) -> bool:
-        """Kiểm tra có phải là error page không"""
+        """Return True if the body looks like a (soft) 404 page."""
         error_indicators = [
             "404",
             "not found",
@@ -877,9 +879,9 @@ class AdvancedScanner:
         return any(indicator in content_lower for indicator in error_indicators)
 
     def print_detailed_report(self):
-        """In báo cáo chi tiết về các lỗi phát hiện được"""
+        """Log a summary of the findings."""
         log.info("\n" + "=" * 80)
-        log.info("📊 BÁO CÁO CHI TIẾT CÁC LỖI BẢO MẬT")
+        log.info("advanced scan summary")
         log.info("=" * 80)
 
         total_vulns = (
@@ -888,104 +890,100 @@ class AdvancedScanner:
             + len(self.results["open_redirects"])
         )
 
-        # Phân loại mức độ nghiêm trọng
+        # Count by severity
         severity_counts = {"HIGH": 0, "MEDIUM": 0, "LOW": 0}
 
         for vuln in self.results["common_vulns"]:
             severity_counts[vuln["severity"]] += 1
 
-        log.info("\n📈 TỔNG QUAN:")
-        log.info(f"   • URL: {self.results['url']}")
-        log.info(f"   • Thời gian scan: {self.results['scan_time']}")
+        log.info("overview")
+        log.info("url: %s", self.results["url"])
+        log.info("scan time: %s", self.results["scan_time"])
         log.info(
-            f"   • Tổng lỗi: {total_vulns} (HIGH: {severity_counts['HIGH']}, MEDIUM: {severity_counts['MEDIUM']}, LOW: {severity_counts['LOW']})"
+            f"issues: {total_vulns} (high {severity_counts['HIGH']}, medium {severity_counts['MEDIUM']}, low {severity_counts['LOW']})"
         )
-        log.info(f"   • XSS: {len(self.results['xss_vulnerabilities'])}")
-        log.info(f"   • Open Redirect: {len(self.results['open_redirects'])}")
-        log.info(f"   • Directory Listing: {len(self.results['directory_listing'])}")
+        log.info("xss: %d", len(self.results["xss_vulnerabilities"]))
+        log.info("open redirect: %d", len(self.results["open_redirects"]))
+        log.info("directory listing: %d", len(self.results["directory_listing"]))
 
-        # In chi tiết các lỗi phổ biến
+        # Common issues
         if self.results["common_vulns"]:
-            log.info("\n" + "🔴 LỖI PHỔ BIẾN PHÁT HIỆN:")
+            log.info("common issues:")
             log.info("-" * 80)
 
             for i, vuln in enumerate(self.results["common_vulns"], 1):
                 log.info(f"\n{i}. [{vuln['severity']}] {vuln['type']}")
-                log.info(f"   📝 {vuln['description']}")
-                log.info(f"   ⚠️  RỦI RO: {vuln.get('risk', 'Không xác định')}")
-                log.info(f"   💡 ĐỀ XUẤT: {vuln['recommendation']}")
+                log.info("  %s", vuln["description"])
+                log.info("  risk: %s", vuln.get("risk", "unknown"))
+                log.info("  fix: %s", vuln["recommendation"])
 
-                # In chi tiết thêm nếu có
+                # Extra details
                 if "details" in vuln:
                     details = vuln["details"]
                     if isinstance(details, dict):
                         for key, value in details.items():
                             if isinstance(value, list):
                                 if value:
-                                    log.info(f"   📋 {key}: {', '.join(map(str, value[:3]))}")
+                                    log.info("  %s: %s", key, ", ".join(map(str, value[:3])))
                                     if len(value) > 3:
-                                        log.info(f"      ... và {len(value) - 3} mục khác")
+                                        log.info("  ... and %d more", len(value) - 3)
                             else:
-                                log.info(f"   📋 {key}: {value}")
+                                log.info("  %s: %s", key, value)
 
-        # In chi tiết XSS
+        # XSS
         if self.results["xss_vulnerabilities"]:
-            log.info("\n" + "🎯 LỖI XSS PHÁT HIỆN:")
+            log.info("reflected XSS:")
             log.info("-" * 80)
 
             for i, xss in enumerate(self.results["xss_vulnerabilities"][:5], 1):
                 log.info(f"\n{i}. [HIGH] XSS Reflected")
-                log.info(f"   🔗 URL: {xss['url']}")
-                log.info(f"   📌 Parameter: {xss['parameter']}")
-                log.info(f"   🎯 Payload: {xss['payload'][:50]}...")
-                log.info("   💡 ĐỀ XUẤT: Thực hiện input validation và output encoding")
+                log.info("  url: %s", xss["url"])
+                log.info("  parameter: %s", xss["parameter"])
+                log.info("  payload: %s", xss["payload"][:50])
+                log.info("  fix: validate input and encode output")
 
-        # In chi tiết Open Redirect
+        # Open redirect
         if self.results["open_redirects"]:
-            log.info("\n" + "🔄 LỖI OPEN REDIRECT PHÁT HIỆN:")
+            log.info("open redirects:")
             log.info("-" * 80)
 
             for i, redirect in enumerate(self.results["open_redirects"][:3], 1):
                 log.info(f"\n{i}. [MEDIUM] Open Redirect")
-                log.info(f"   🔗 URL: {redirect['url']}")
-                log.info(f"   📌 Parameter: {redirect['parameter']}")
-                log.info(f"   🎯 Payload: {redirect['payload']}")
-                log.info(f"   ➡️  Redirect to: {redirect['redirect_location'][:80]}...")
-                log.info(
-                    "   💡 ĐỀ XUẤT: Validate redirect URLs, chỉ cho phép redirect đến domains nội bộ"
-                )
+                log.info("  url: %s", redirect["url"])
+                log.info("  parameter: %s", redirect["parameter"])
+                log.info("  payload: %s", redirect["payload"])
+                log.info("  redirects to: %s", redirect["redirect_location"][:80])
+                log.info("  fix: validate redirect targets against an allow-list of internal URLs")
 
-        # In chi tiết Directory Listing
+        # Directory listing
         if self.results["directory_listing"]:
-            log.info("\n" + "📁 LỖI DIRECTORY LISTING PHÁT HIỆN:")
+            log.info("directory listings:")
             log.info("-" * 80)
 
             for i, listing in enumerate(self.results["directory_listing"][:5], 1):
                 log.info(f"\n{i}. [LOW] Directory Listing")
-                log.info(f"   📁 Thư mục: {listing['directory']}")
-                log.info(f"   🔗 URL: {listing['url']}")
-                log.info(
-                    "   💡 ĐỀ XUẤT: Vô hiệu hóa directory listing trong web server configuration"
-                )
+                log.info("  directory: %s", listing["directory"])
+                log.info("  url: %s", listing["url"])
+                log.info("  fix: disable directory listing in the web server configuration")
 
         # In warnings
         if self.results["warnings"]:
-            log.info("\n" + "⚠️  CẢNH BÁO:")
+            log.info("warnings:")
             log.info("-" * 80)
 
             unique_warnings = list(set(self.results["warnings"]))
             for warning in unique_warnings[:10]:
-                log.info(f"   • {warning}")
+                log.info("  %s", warning)
 
         # In recommendations
         if self.results["recommendations"]:
-            log.info("\n" + "💡 ĐỀ XUẤT CẢI THIỆN:")
+            log.info("recommendations:")
             log.info("-" * 80)
 
             unique_recs = list(set(self.results["recommendations"]))
             for rec in unique_recs:
-                log.info(f"   • {rec}")
+                log.info("  %s", rec)
 
         log.info("\n" + "=" * 80)
-        log.info("✅ KẾT THÚC BÁO CÁO")
+        log.info("end of summary")
         log.info("=" * 80)

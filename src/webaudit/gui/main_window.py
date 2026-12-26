@@ -1,1085 +1,639 @@
-"""Main window of the desktop app."""
+"""Main window of the webaudit-kit desktop app."""
 
+from __future__ import annotations
+
+import datetime as _dt
+import html
+import logging
 import os
-import subprocess
-import sys
+from typing import Any
+from urllib.parse import urlparse
 
-from PyQt6.QtCore import *
-from PyQt6.QtGui import *
-from PyQt6.QtWidgets import *
-
-from webaudit.gui.components.advanced_panel import AdvancedScanPanel
-from webaudit.gui.components.widgets import (
-    HeaderTable,
-    InputPanel,
-    MetricCard,
-    ScanProgressBar,
-    SecurityCheckList,
-    SecurityScoreProgress,
+from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QKeySequence
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
 )
-from webaudit.gui.workers import AdvancedScanThread, BasicScanThread
-from webaudit.reporting.exporter import ExportError, ReportExporter
+
+from webaudit import __version__
+from webaudit.core.checks import SECURITY_HEADERS
+from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
+from webaudit.gui import theme
+from webaudit.gui.widgets import (
+    ScoreRing,
+    SeverityBar,
+    SeverityDelegate,
+    SeverityTile,
+    StatCard,
+    panel,
+)
+from webaudit.gui.workers import PROFILES, QtLogHandler, ScanThread
+from webaudit.reporting.exporter import ExportError, ReportExporter, score_label
+
+HEADER_NOTES = {
+    "Strict-Transport-Security": "Forces browsers to use HTTPS for future visits.",
+    "Content-Security-Policy": "Restricts where scripts, styles and frames may load from.",
+    "X-Frame-Options": "Stops other sites from framing pages (clickjacking).",
+    "X-Content-Type-Options": "Stops browsers from MIME-sniffing responses.",
+}
+
+PAGES = ("Dashboard", "Findings", "Headers", "Activity log")
 
 
-class WebsiteScannerApp(QMainWindow):
-    def __init__(self):
+def _brush(hex_color: str) -> QBrush:
+    return QBrush(QColor(hex_color))
+
+
+def _table(columns: list[str]) -> QTableWidget:
+    table = QTableWidget(0, len(columns))
+    table.setHorizontalHeaderLabels(columns)
+    table.verticalHeader().setVisible(False)
+    table.setAlternatingRowColors(True)
+    table.setShowGrid(False)
+    table.setWordWrap(False)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.verticalHeader().setDefaultSectionSize(36)
+    table.horizontalHeader().setHighlightSections(False)
+    table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft)
+    return table
+
+
+class AuthorisationDialog(QDialog):
+    """Asks the user to confirm they may test the target before scanning it."""
+
+    def __init__(self, target: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Confirm authorisation")
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(12)
+        title = QLabel("Authorised testing only")
+        title.setStyleSheet("font-size: 12pt; font-weight: 600;")
+        text = QLabel(
+            f"You are about to scan <b>{html.escape(target)}</b>.<br><br>"
+            "Active probes send crafted requests (for example harmless XSS and open-redirect "
+            "markers). Scanning systems without permission may be illegal."
+        )
+        text.setWordWrap(True)
+        self.confirm = QCheckBox("I own this target or have written permission to test it")
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok.setText("Start scan")
+        ok.setEnabled(False)
+        self.confirm.toggled.connect(ok.setEnabled)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        for widget in (title, text, self.confirm, buttons):
+            layout.addWidget(widget)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
         super().__init__()
-        self.scan_results = {}
-        self.initUI()
-
-    def initUI(self):
-        # ===== CẤU HÌNH FONT =====
-        font = QFont()
-        font.setFamily("Segoe UI")
-        font.setPointSize(9)
-        font.setWeight(QFont.Weight.Normal)
-        QApplication.setFont(font)
-
-        # ===== CẤU HÌNH CỬA SỔ =====
-        self.setWindowTitle("🛡️ SECURITY SCANNER PRO v1.0 | Website Vulnerability Assessment")
-        self.setGeometry(100, 100, 1000, 700)
-        # self.setStyleSheet(get_security_theme())
-
-        # ===== WIDGET TRUNG TÂM =====
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-
-        # ===== HEADER =====
-        header = QLabel("🔐 CYBER SECURITY SCANNER PRO")
-        header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header.setObjectName("header")
-        header.setStyleSheet("""
-            font-size: 24px;
-            font-weight: 900;
-            letter-spacing: 1.5px;
-            padding: 15px;
-            background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-            stop:0 #00e5ff, stop:0.3 #2979ff, stop:0.7 #aa00ff, stop:1 #00e676);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            border-bottom: 3px solid #1e3a5f;
-            margin-bottom: 10px;
-        """)
-        main_layout.addWidget(header)
-
-        # ===== INPUT PANEL =====
-        self.input_panel = InputPanel(self.start_scan, self.clear_results)
-        main_layout.addWidget(self.input_panel)
-
-        # ===== PROGRESS BAR =====
-        self.progress_bar = ScanProgressBar()
-        main_layout.addWidget(self.progress_bar)
-
-        # ===== TAB WIDGET =====
-        self.tab_widget = QTabWidget()
-        self.tab_widget.setObjectName("tabWidget")
-        self.tab_widget.tabBar().setObjectName("customTabBar")
-        self.tab_widget.setStyleSheet("""
-            /* Tab Widget */
-            QTabWidget::pane {
-                border: 2px solid #1e3a5f;
-                background: rgba(13, 27, 49, 0.95);
-                border-radius: 10px;
-                margin-top: 5px;
-            }
-             /* Tab Bar */
-            QTabBar#customTabBar {
-                background: transparent;
-                spacing: 1px;
-            }
-            /* Individual Tabs */
-            QTabBar#customTabBar::tab {
-                background-color: #1e3a5f;
-                color: #90caf9;
-                padding: 3px 8px;          /* Rất nhỏ: 3px 8px */
-                margin-right: 1px;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                font-size: 8px;            /* Rất nhỏ: 8px */
-                font-weight: 500;
-                text-transform: uppercase;
-                letter-spacing: 0.2px;
-                min-width: 60px;           /* Đặt chiều rộng tối thiểu */
-                min-height: 20px;          /* Đặt chiều cao tối thiểu */
-            }
-            /* Selected Tab */
-            QTabBar#customTabBar::tab:selected {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 #1565c0, stop:1 #0d47a1);
-                color: white;
-                border-bottom: 2px solid #00e5ff;
-                font-weight: 600;
-                font-size: 8.5px;          /* Hơi lớn hơn một chút khi chọn */
-            }
-            /* Hover Tab */
-            QTabBar#customTabBar::tab:hover {
-                background-color: #283593;
-                color: #e3f2fd;
-            }
-
-            /* Disabled Tab */
-            QTabBar#customTabBar::tab:disabled {
-                background-color: #546e7a;
-                color: #b0bec5;
-            }
-        """)
-        self.input_panel.url_input.textChanged.connect(self.on_url_changed)
-
-        # Tab 1: Tổng quan
-        self.overview_tab = self.create_overview_tab()
-        self.tab_widget.addTab(self.overview_tab, "📊 Tổng quan")
-
-        # Tab 2: Bảo mật
-        self.security_tab = self.create_security_tab()
-        self.tab_widget.addTab(self.security_tab, "🛡️ Bảo mật")
-
-        # Tab 3: So sánh
-        self.comparison_tab = self.create_comparison_tab()
-        self.tab_widget.addTab(self.comparison_tab, "📈 So sánh")
-
-        # Tab 4: Chi tiết
-        self.details_tab = self.create_details_tab()
-        self.tab_widget.addTab(self.details_tab, "🔍 Chi tiết")
-
-        # Tab 5: Basic Checks (Quét nâng cao)
-        self.basic_checks_tab = self.create_basic_checks_tab()
-        self.tab_widget.addTab(self.basic_checks_tab, "🛠️ Basic Checks")
-
-        main_layout.addWidget(self.tab_widget)
-
-        # ===== STATUS BAR =====
-        self.status_bar = QStatusBar()
-        self.setStatusBar(self.status_bar)
-        self.status_bar.showMessage("Sẵn sàng - Nhập URL và nhấn Quét")
-        self.status_bar.setStyleSheet("""
-            QStatusBar {
-                font-size: 10px;
-                font-weight: 400;
-            }
-        """)
-
-        # ===== MENU BAR =====
-        self.setup_menu()
-
-    def create_overview_tab(self):
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        # ===== METRICS GRID =====
-        metrics_grid = QGridLayout()
-        metrics_grid.setSpacing(8)
-
-        # Card 1: Security Score
-        self.score_card = MetricCard("ĐIỂM BẢO MẬT", "0", "#4CAF50")
-        metrics_grid.addWidget(self.score_card, 0, 0)
-
-        # Card 2: HTTPS Status
-        self.https_card = MetricCard("HTTPS", "❓", "#FF9800")
-        metrics_grid.addWidget(self.https_card, 0, 1)
-
-        # Card 3: Response Time
-        self.time_card = MetricCard("THỜI GIAN", "0ms", "#2196F3")
-        metrics_grid.addWidget(self.time_card, 0, 2)
-
-        # Card 4: HTTP Code
-        self.code_card = MetricCard("HTTP CODE", "---", "#9C27B0")
-        metrics_grid.addWidget(self.code_card, 0, 3)
-
-        layout.addLayout(metrics_grid)
-
-        # ===== STATUS INFORMATION =====
-        status_group = QGroupBox("📡 THÔNG TIN TRẠNG THÁI")
-        status_group.setMaximumHeight(150)
-        status_layout = QFormLayout()
-        status_layout.setVerticalSpacing(8)
-        status_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-
-        self.url_label = QLabel("Chưa có dữ liệu")
-        self.url_label.setWordWrap(True)
-        self.online_label = QLabel("Chưa có dữ liệu")
-        self.status_explanation = QLabel("Chưa có dữ liệu")
-        self.status_explanation.setWordWrap(True)
-
-        label_style = """
-            QLabel {
-                color: #e3f2fd !important;
-                font-size: 12px;
-                font-weight: 500;
-                background: transparent;
-            }
-        """
-        self.url_label.setStyleSheet(label_style)
-        self.online_label.setStyleSheet(label_style)
-        self.status_explanation.setStyleSheet(label_style)
-
-        for i in range(status_layout.rowCount()):
-            item = status_layout.itemAt(i, QFormLayout.ItemRole.LabelRole)
-            if item and item.widget():
-                item.widget().setStyleSheet("color: #4fc3f7; font-weight: 600; font-size: 12px;")
-
-        status_layout.addRow("URL:", self.url_label)
-        status_layout.addRow("Online:", self.online_label)
-        status_layout.addRow("Giải thích:", self.status_explanation)
-
-        status_group.setLayout(status_layout)
-        layout.addWidget(status_group)
-        layout.addSpacing(20)
-
-        # ===== SECURITY CHECKS =====
-        checks_group = QGroupBox("✅ KIỂM TRA BẢO MẬT")
-        checks_group.setMaximumHeight(150)
-
-        self.security_checks = SecurityCheckList()
-        checks_layout = QVBoxLayout()
-        checks_layout.addWidget(self.security_checks)
-        checks_group.setLayout(checks_layout)
-        layout.addWidget(checks_group)
-
-        layout.addStretch()
-
-        return widget
-
-    def create_security_tab(self):
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        # ===== HEADERS TABLE =====
-        headers_group = QGroupBox("🛡️ SECURITY HEADERS")
-        headers_layout = QVBoxLayout()
-
-        self.headers_table = HeaderTable()
-        headers_layout.addWidget(self.headers_table)
-        headers_group.setLayout(headers_layout)
-        layout.addWidget(headers_group)
-
-        # ===== SERVER INFORMATION =====
-        server_group = QGroupBox("🖥️ THÔNG TIN SERVER")
-        server_layout = QFormLayout()
-
-        self.server_label = QLabel("Chưa có dữ liệu")
-        self.server_version_label = QLabel("Chưa có dữ liệu")
-        self.directory_listing_label = QLabel("Chưa có dữ liệu")
-
-        server_layout.addRow("Server:", self.server_label)
-        server_layout.addRow("Version:", self.server_version_label)
-        server_layout.addRow("Directory Listing:", self.directory_listing_label)
-
-        server_group.setLayout(server_layout)
-        layout.addWidget(server_group)
-
-        return widget
-
-    def create_comparison_tab(self):
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        # ===== SECURITY SCORE PROGRESS =====
-        score_group = QGroupBox("📈 ĐIỂM BẢO MẬT")
-        score_layout = QVBoxLayout()
-
-        self.score_progress = SecurityScoreProgress()
-        score_layout.addWidget(self.score_progress)
-
-        # Score details
-        self.score_details_label = QLabel("Điểm: 0/100 (0%)")
-        self.score_details_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        score_layout.addWidget(self.score_details_label)
-
-        # Benchmark
-        self.benchmark_label = QLabel("Mức độ: Chưa có dữ liệu")
-        self.benchmark_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        score_layout.addWidget(self.benchmark_label)
-
-        score_group.setLayout(score_layout)
-        layout.addWidget(score_group)
-
-        # ===== COMPARISON WITH POPULAR SITES =====
-        comparison_group = QGroupBox("🔍 SO SÁNH VỚI WEBSITE PHỔ BIẾN")
-        comparison_layout = QVBoxLayout()
-
-        self.comparison_list = QListWidget()
-        comparison_layout.addWidget(self.comparison_list)
-
-        comparison_group.setLayout(comparison_layout)
-        layout.addWidget(comparison_group)
-
-        # ===== RECOMMENDATIONS =====
-        recommendations_group = QGroupBox("💡 ĐỀ XUẤT CẢI THIỆN")
-        recommendations_layout = QVBoxLayout()
-
-        self.recommendations_text = QTextEdit()
-        self.recommendations_text.setReadOnly(True)
-        self.recommendations_text.setPlaceholderText("Đề xuất sẽ hiển thị ở đây sau khi quét...")
-        self.recommendations_text.setMaximumHeight(120)
-
-        recommendations_layout.addWidget(self.recommendations_text)
-        recommendations_group.setLayout(recommendations_layout)
-        layout.addWidget(recommendations_group)
-
-        return widget
-
-    def create_details_tab(self):
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        # ===== SECURITY SUMMARY =====
-        summary_group = QGroupBox("⚠️ TỔNG HỢP CẢNH BÁO")
-        summary_layout = QVBoxLayout()
-
-        self.warnings_text = QTextEdit()
-        self.warnings_text.setReadOnly(True)
-        self.warnings_text.setPlaceholderText("Cảnh báo bảo mật sẽ hiển thị ở đây...")
-        self.warnings_text.setMaximumHeight(150)
-
-        summary_layout.addWidget(self.warnings_text)
-        summary_group.setLayout(summary_layout)
-        layout.addWidget(summary_group)
-
-        # ===== RAW DATA =====
-        raw_group = QGroupBox("📄 DỮ LIỆU THÔ")
-        raw_layout = QVBoxLayout()
-
-        self.raw_data_text = QTextEdit()
-        self.raw_data_text.setReadOnly(True)
-        self.raw_data_text.setPlaceholderText("Dữ liệu thô sẽ hiển thị ở đây...")
-        self.raw_data_text.setMaximumHeight(200)
-
-        raw_layout.addWidget(self.raw_data_text)
-        raw_group.setLayout(raw_layout)
-        layout.addWidget(raw_group)
-
-        return widget
-
-    def clear_basic_checks_results(self):
-        """Xóa tất cả kết quả basic checks"""
-        # Khởi tạo nếu chưa có
-        if not hasattr(self, "basic_check_results"):
-            self.basic_check_results = {}
-
-        # Xóa dữ liệu
-        self.basic_check_results.clear()
-
-        # Xóa nội dung text widget
-        if hasattr(self, "basic_results_text"):
-            self.basic_results_text.clear()
-            # Thêm thông báo sau khi xóa
-            self.basic_results_text.setPlaceholderText("Kết quả quét sẽ hiển thị ở đây...")
-
-        # Reset advanced panel
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.clear_results()
-
-        # Hiển thị thông báo thành công
-        msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Thành công")
-
-        html_content = """
-        <html>
-        <body style="color: black; font-family: Arial, sans-serif;">
-            <div style="font-size: 11pt; margin-bottom: 10px;">
-                <span style="font-weight: bold; color: #4CAF50;">✓ ĐÃ XÓA KẾT QUẢ</span>
-            </div>
-            <div style="font-size: 10pt; color: #424242;">
-                Tất cả kết quả quét đã được xóa thành công.
-            </div>
-        </body>
-        </html>
-        """
-
-        msg_box.setText(html_content)
-        msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setIcon(QMessageBox.Icon.NoIcon)
-        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
-
-        msg_box.setStyleSheet("""
-            QMessageBox {
-                background-color: white;
-            }
-            QPushButton {
-                background-color: #4CAF50;
-                color: white;
-                border: none;
-                padding: 8px 20px;
-                border-radius: 4px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #45a049;
-            }
-        """)
-
-        msg_box.exec()
-
-        self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
-
-    def start_basic_scan(self, url, scan_type):
-        """Bắt đầu quét nâng cao từ basic_check"""
-        if not url or not url.strip():
-            QMessageBox.warning(self, "Lỗi", "Vui lòng nhập URL trước!")
-            return
-
-        # Khởi tạo nếu chưa có
-        if not hasattr(self, "basic_check_results"):
-            self.basic_check_results = {}
-
-        # Cập nhật panel trạng thái
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.set_scan_progress(scan_type, True)
-
-        # Tạo thread
-        self.basic_scan_thread = AdvancedScanThread(url, scan_type)
-        self.basic_scan_thread.scan_complete.connect(self.on_basic_scan_complete)
-        self.basic_scan_thread.scan_error.connect(self.on_basic_scan_error)
-        self.basic_scan_thread.scan_progress.connect(self.on_basic_scan_progress)
-        self.basic_scan_thread.start()
-
-    def on_basic_scan_complete(self, results, scan_type):
-        """Xử lý khi quét nâng cao hoàn tất - PHƯƠNG THỨC CÒN THIẾU"""
-        # Khởi tạo nếu chưa có
-        if not hasattr(self, "basic_check_results"):
-            self.basic_check_results = {}
-
-        # Lưu kết quả
-        self.basic_check_results[scan_type] = results
-
-        # Cập nhật panel
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.set_scan_progress(scan_type, False)
-            self.advanced_panel.update_scan_results(scan_type, results)
-
-        # Hiển thị kết quả chi tiết
-        self.display_basic_check_results(results, scan_type)
-
-        # Chuyển sang tab Basic Checks (index 4)
-        self.tab_widget.setCurrentIndex(4)
-
-        # Hiển thị thông báo
-        scan_names = {
-            "common_vulns": "lỗi phổ biến",
-            "xss": "XSS",
-            "open_redirect": "Open Redirect",
-            "directory": "Directory Listing",
-        }
-
-        name = scan_names.get(scan_type, "quét")
-        msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Hoàn thành")
-        # QMessageBox.information(self, "Hoàn thành", f"Đã quét xong {name}!")
-        # Tạo nội dung HTML với style
-        html_content = f"""
-        <html>
-        <body style="color: black; font-family: Arial, sans-serif;">
-            <div style="font-size: 11pt; margin-bottom: 10px;">
-                <span style="font-weight: bold; color: #2E7D32;">✓ QUÉT HOÀN TẤT</span>
-            </div>
-            <div style="font-size: 10pt; color: #424242; line-height: 1.4;">
-                Đã hoàn thành quét <b>{name}</b><br>
-                URL: <span style="color: #1565C0;">{results.get("url", "N/A")[:50]}...</span>
-            </div>
-        </body>
-        </html>
-        """
-        msg_box.setText(html_content)
-        msg_box.setTextFormat(Qt.TextFormat.RichText)  # Cho phép hiển thị HTML
-
-        # Đặt icon thành NoIcon để không hiển thị icon mặc định
-        msg_box.setIcon(QMessageBox.Icon.NoIcon)
-
-        # Chỉ có nút OK
-        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
-        # Style cho QMessageBox
-        msg_box.setStyleSheet("""
-            QMessageBox {
-                background-color: white;
-                font-family: "Segoe UI", Arial;
-            }
-            QMessageBox QLabel {
-                color: black;
-            }
-            QPushButton {
-            background-color: #4CAF50;
-            color: white;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 4px;
-            font-weight: bold;
-            min-width: 80px;
-            }
-            QPushButton:hover {
-            background-color: #45a049;
-            }
-        """)
-        # Hiển thị message box
-        msg_box.exec()
-
-    def on_basic_scan_error(self, error_msg, scan_type):
-        """Xử lý lỗi khi quét nâng cao - PHƯƠNG THỨC CÒN THIẾU"""
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.set_scan_progress(scan_type, False)
-
-        QMessageBox.critical(self, "Lỗi quét", f"{error_msg}\n\nLoại quét: {scan_type}")
-
-    def on_basic_scan_progress(self, message, scan_type):
-        """Cập nhật tiến độ quét - PHƯƠNG THỨC CÒN THIẾU"""
-        self.status_bar.showMessage(f"{scan_type}: {message}")
-
-    def display_basic_check_results(self, results, scan_type):
-        """Hiển thị kết quả quét nâng cao - Phiên bản đơn giản"""
-        if not hasattr(self, "basic_results_text"):
-            return
-
-        current_text = self.basic_results_text.toPlainText()
-        new_content = []
-
-        # Thêm separator nếu đã có nội dung
-        if current_text:
-            new_content.append(current_text)
-            new_content.append("\n" + "=" * 60 + "\n")
-
-        # Thêm kết quả mới
-        new_content.append(f"【{scan_type.upper()}】 Kết quả quét")
-        new_content.append(f"URL: {results.get('url', 'N/A')}")
-        new_content.append(f"Thời gian: {results.get('scan_time', 'N/A')}")
-        new_content.append("-" * 40)
-
-        # Thêm chi tiết theo loại quét
-        if scan_type == "common_vulns":
-            vulns = results.get("common_vulns", [])
-            new_content.append(f"Lỗi phổ biến: {len(vulns)}")
-            for vuln in vulns:
-                new_content.append(
-                    f"• {vuln.get('type', 'Unknown')}: {vuln.get('description', '')}"
-                )
-
-        elif scan_type == "xss":
-            xss_vulns = results.get("xss_vulnerabilities", [])
-            new_content.append(f"Lỗi XSS: {len(xss_vulns)}")
-            for xss in xss_vulns[:3]:  # Chỉ hiển thị 3 lỗi đầu
-                new_content.append(f"• Parameter: {xss.get('parameter', 'N/A')}")
-
-        elif scan_type == "open_redirect":
-            redirects = results.get("open_redirects", [])
-            new_content.append(f"Lỗi Open Redirect: {len(redirects)}")
-
-        elif scan_type == "directory":
-            listings = results.get("directory_listing", [])
-            new_content.append(f"Directory Listing: {len(listings)}")
-            for listing in listings[:3]:
-                new_content.append(f"• {listing.get('directory', 'N/A')}")
-
-        # Hiển thị
-        self.basic_results_text.setPlainText("\n".join(new_content))
-
-    def setup_menu(self):
-        menubar = self.menuBar()
-        menubar.setNativeMenuBar(False)
-
-        # File menu
-        file_menu = menubar.addMenu("📁 File")
-
-        new_action = QAction("Quét mới", self)
-        new_action.triggered.connect(self.new_scan)
-        file_menu.addAction(new_action)
-
-        export_action = QAction("Xuất báo cáo...", self)
-        export_action.triggered.connect(self.export_report)
-        file_menu.addAction(export_action)
-
-        file_menu.addSeparator()
-
-        exit_action = QAction("Thoát", self)
-        exit_action.triggered.connect(self.close)
-        file_menu.addAction(exit_action)
-
-        # Help menu
-        help_menu = menubar.addMenu("❓ Help")
-
-        about_action = QAction("Giới thiệu", self)
-        about_action.triggered.connect(self.show_about)
-        help_menu.addAction(about_action)
-
-    # ===== CORE SCANNING LOGIC =====
-
-    def start_scan(self):
-        url = self.input_panel.get_url()
-        if not url:
-            QMessageBox.warning(self, "⚠️ Cảnh báo", "Vui lòng nhập URL để quét!")
-            return
-
-        # Disable UI during scan
-        self.set_ui_enabled(False)
-
-        # Animated progress bar for security scan
-        self.progress_bar.start_animation()
-
-        self.status_bar.showMessage(f"🔍 Đang quét bảo mật: {url}...")
-
-        # Security scan animation
-        self.scan_animation = QPropertyAnimation(self.input_panel.scan_btn, b"geometry")
-        self.scan_animation.setDuration(500)
-        self.scan_animation.setStartValue(self.input_panel.scan_btn.geometry())
-        self.scan_animation.setKeyValueAt(
-            0.5,
-            QRect(
-                self.input_panel.scan_btn.x() - 3,
-                self.input_panel.scan_btn.y() - 3,
-                self.input_panel.scan_btn.width() + 6,
-                self.input_panel.scan_btn.height() + 6,
-            ),
-        )
-        self.scan_animation.setEndValue(self.input_panel.scan_btn.geometry())
-        self.scan_animation.setLoopCount(2)
-        self.scan_animation.start()
-
-        # Run scan in thread
-        self.scan_thread = BasicScanThread(url)
-        self.scan_thread.scan_complete.connect(self.on_scan_complete)
-        self.scan_thread.scan_error.connect(self.on_scan_error)
-        self.scan_thread.start()
-
-    def on_scan_complete(self, results):
-        """Xử lý kết quả quét hoàn tất"""
-        self.scan_results = results
-        # Cập nhật Advanced Panel với URL
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.set_current_url(results.get("url", ""))
-        # Cập nhật UI
-        self.update_overview_tab(results)
-        self.update_security_tab(results)
-        self.update_comparison_tab(results)
-        self.update_details_tab(results)
-
-        # Reset UI
-        self.set_ui_enabled(True)
-        self.progress_bar.setVisible(False)
-        self.status_bar.showMessage(f"Hoàn thành quét {results['url']}")
-
-        # Switch to overview tab
-        self.tab_widget.setCurrentIndex(0)
-        # Hiển thị thông báo quét hoàn tất (SCAN CHÍNH)
-        msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Hoàn thành")
-        # Tính điểm bảo mật
-        score = results.get("score", 0)
-        url = results.get("url", "N/A")
-        # Xác định mức độ bảo mật
-        if score >= 80:
-            status_text = "🟢 BẢO MẬT TỐT"
-            status_color = "#2E7D32"
-        elif score >= 60:
-            status_text = "🟡 BẢO MẬT KHÁ"
-            status_color = "#F9A825"
-        else:
-            status_text = "🔴 CẦN CẢI THIỆN"
-            status_color = "#C62828"
-        html_content = f"""
-        <html>
-        <body style="color: black; font-family: Arial, sans-serif;">
-            <div style="font-size: 11pt; margin-bottom: 10px;">
-                <span style="font-weight: bold; color: #1565C0;">✓ QUÉT HOÀN TẤT</span>
-            </div>
-            <div style="font-size: 10pt; color: #424242; line-height: 1.4;">
-                <b>URL:</b> <span style="color: #0D47A1;">{url[:40]}...</span><br>
-                <b>Điểm bảo mật:</b> <span style="font-weight: bold; color: {status_color};">{score}/100</span><br>
-                <b>Trạng thái:</b> <span style="color: {status_color}; font-weight: bold;">{status_text}</span>
-            </div>
-            <div style="margin-top: 10px; font-size: 9pt; color: #757575; border-top: 1px solid #E0E0E0; padding-top: 8px;">
-                 Kết quả đã được hiển thị trong các tab
-            </div>
-        </body>
-        </html>
-        """
-        msg_box.setText(html_content)
-        msg_box.setTextFormat(Qt.TextFormat.RichText)
-        msg_box.setIcon(QMessageBox.Icon.NoIcon)
-        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
-
-        msg_box.setStyleSheet("""
-        QMessageBox {
-            background-color: white;
-        }
-        QPushButton {
-            background-color: #2196F3;
-            color: white;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 4px;
-            font-weight: bold;
-            min-width: 80px;
-        }
-         QPushButton:hover {
-            background-color: #1976D2;
-        }
-    """)
-        msg_box.exec()
-        # Cập nhật Advanced Panel với URL
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.set_current_url(results.get("url", ""))
-
-    def on_scan_error(self, error_msg):
-        QMessageBox.critical(self, "Lỗi", f"Quét thất bại:\n{error_msg}")
-        self.set_ui_enabled(True)
-        self.progress_bar.setVisible(False)
-        self.status_bar.showMessage("Quét thất bại")
-
-    def update_overview_tab(self, results):
-        """Cập nhật tab tổng quan"""
-        # Cập nhật metrics cards
-        self.score_card.set_value(f"{results.get('score', 0)}")
-
-        https_text = "✅" if results.get("https") else "❌"
-        self.https_card.set_value(https_text)
-
-        response_time = results.get("response_time", 0)
-        if isinstance(response_time, float):
-            response_time = int(response_time)
-        self.time_card.set_value(f"{response_time}ms")
-        self.code_card.set_value(str(results.get("http_code", "---")))
-
-        # Cập nhật thông tin trạng thái
-        self.url_label.setText(results.get("url", "N/A"))
-
-        online_text = "✅ ONLINE" if results.get("online", False) else "❌ OFFLINE"
-        self.online_label.setText(online_text)
-
-        # Giải thích status code
-        http_code = results.get("http_code", 0)
-        status_explanation = self.explain_status_code(http_code)
-        self.status_explanation.setText(status_explanation)
-
-        # Cập nhật security checks
-        checks = results.get("security_checks", {})
-        self.security_checks.update_checks(checks)
-
-    def update_security_tab(self, results):
-        """Cập nhật tab bảo mật"""
-        # Cập nhật headers table
-        headers = results.get("headers", {})
-        self.headers_table.update_data(headers)
-
-        # Cập nhật server info
-        server = results.get("server", "Không xác định")
-        self.server_label.setText(server)
-
-        # Server version warning
-        if server and server != "Không xác định":
-            warning = f"⚠️ {self.explain_server_version(server)}"
-            self.server_version_label.setText(warning)
-        else:
-            self.server_version_label.setText("✅ Ẩn (tốt)")
-
-        # Directory listing
-        dirs = results.get("directory_listing", [])
-        if dirs:
-            dir_text = f"❌ PHÁT HIỆN ({len(dirs)})\n" + "\n".join(dirs[:3])
-            if len(dirs) > 3:
-                dir_text += f"\nvà {len(dirs) - 3} thư mục khác..."
-            self.directory_listing_label.setText(dir_text)
-        else:
-            self.directory_listing_label.setText("✅ KHÔNG PHÁT HIỆN")
-
-    def update_comparison_tab(self, results):
-        """Cập nhật tab so sánh"""
-        score = results.get("score", 0)
-
-        # Update progress bar
-        self.score_progress.update_score(score)
-
-        # Update score details
-        total_pts = results.get("total_points", 100)
-        achieved_pts = results.get("achieved_points", 0)
-        self.score_details_label.setText(f"Điểm: {achieved_pts}/{total_pts} ({score}%)")
-
-        # Update benchmark
-        benchmark = self.get_security_benchmark(score)
-        self.benchmark_label.setText(f"Mức độ: {benchmark}")
-
-        # Update comparison list
-        self.comparison_list.clear()
-        comparisons = self.compare_with_popular_sites(score)
-        for comparison in comparisons:
-            item = QListWidgetItem(comparison)
-            self.comparison_list.addItem(item)
-
-        # Update recommendations
-        recommendations = results.get("recommendations", [])
-        if recommendations:
-            rec_text = "\n".join([f"• {rec}" for rec in recommendations])
-            self.recommendations_text.setPlainText(rec_text)
-        else:
-            self.recommendations_text.setPlainText(
-                "🎉 Website của bạn có bảo mật tốt!\nTiếp tục duy trì và cập nhật thường xuyên."
-            )
-
-    def update_details_tab(self, results):
-        """Cập nhật tab chi tiết"""
-        # Security warnings
-        warnings = results.get("warnings", [])
-        if warnings:
-            warnings_text = "\n".join(warnings)
-            self.warnings_text.setPlainText(warnings_text)
-        else:
-            self.warnings_text.setPlainText("🔐 Không phát hiện rủi ro nghiêm trọng.")
-
-        # Raw data (JSON format)
-        raw_data = json.dumps(results, indent=2, ensure_ascii=False)
-        self.raw_data_text.setPlainText(raw_data)
-
-    def on_url_changed(self):
-        """Khi URL input thay đổi"""
-        url = self.input_panel.get_url()
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.set_current_url(url)
-
-    # ===== HELPER FUNCTIONS =====
-
-    def explain_status_code(self, code):
-        """Giải thích ý nghĩa mã HTTP status"""
-        status_explanations = {
-            200: "✅ THÀNH CÔNG - Website hoạt động tốt",
-            301: "🔄 CHUYỂN HƯỚNG - Website đã chuyển sang URL khác",
-            302: "🔄 CHUYỂN HƯỚNG TẠM THỜI",
-            400: "❌ LỖI YÊU CẦU - Request không hợp lệ",
-            401: "❌ CHƯA XÁC THỰC - Cần đăng nhập",
-            403: "❌ BỊ CẤM - Không có quyền truy cập",
-            404: "❌ KHÔNG TÌM THẤY - Trang không tồn tại",
-            500: "🔥 LỖI SERVER - Máy chủ gặp sự cố",
-            502: "🔥 LỖI GATEWAY - Gateway không phản hồi",
-            503: "🔥 DỊCH VỤ KHÔNG KHẢ DỤNG - Server quá tải",
-            504: "🔥 GATEWAY TIMEOUT - Gateway hết thời gian chờ",
-        }
-        return status_explanations.get(code, f"❓ MÃ LẠ: {code}")
-
-    def explain_security_header(self, header_name):
-        explanations = {
-            "Strict-Transport-Security": "Không có HSTS → Trình duyệt không ép dùng HTTPS, dễ bị nghe lén khi bị chuyển về HTTP.",
-            "X-Frame-Options": "Không có X-Frame-Options → Website có thể bị nhúng vào trang giả mạo để lừa người dùng bấm nhầm (clickjacking).",
-            "X-Content-Type-Options": "Không có X-Content-Type-Options → Trình duyệt có thể hiểu sai loại file, tăng nguy cơ chạy mã độc.",
-            "Content-Security-Policy": "Không có CSP → Website dễ bị chèn mã độc (XSS) từ script bên ngoài.",
-        }
-        return explanations.get(header_name, "Không có giải thích cho header này.")
-
-    def explain_server_version(self, server):
-        return (
-            f"Server để lộ phiên bản ({server}) → Hacker có thể tìm CVE đúng phiên bản để khai thác."
-            " Nên ẩn version hoặc dùng server_tokens off."
-        )
-
-    def get_security_benchmark(self, score):
-        """So sánh điểm với các mức chuẩn"""
-        benchmarks = {
-            "🟢 RẤT TỐT": 90,
-            "🟡 KHÁ": 70,
-            "🟠 TRUNG BÌNH": 50,
-            "🔴 YẾU": 30,
-            "⚫ RẤT YẾU": 0,
-        }
-
-        for level, min_score in benchmarks.items():
-            if score >= min_score:
-                return level
-
-        return "⚫ RẤT YẾU"
-
-    def compare_with_popular_sites(self, score):
-        """So sánh với các website phổ biến"""
-        popular_sites_scores = {
-            "https://github.com": 95,
-            "https://facebook.com": 85,
-            "https://google.com": 80,
-            "https://microsoft.com": 88,
-            "https://apple.com": 92,
-            "Website trung bình": 65,
-            "Website yếu (HTTP only)": 30,
-        }
-
-        comparisons = []
-        for site, site_score in popular_sites_scores.items():
-            diff = score - site_score
-            if diff > 10:
-                comparisons.append(f"✓ Tốt hơn {site}")
-            elif diff > 0:
-                comparisons.append(f"≈ Tương đương {site}")
-            elif diff > -10:
-                comparisons.append(f"≈ Kém hơn {site} một chút")
-            else:
-                comparisons.append(f"✗ Kém hơn {site} nhiều")
-
-        return comparisons[:3]
-
-    # ===== UI UTILITIES =====
-
-    def set_ui_enabled(self, enabled):
-        """Bật/tắt các control UI"""
-        self.input_panel.set_scan_button_enabled(enabled)
-        self.input_panel.clear_btn.setEnabled(enabled)
-        self.input_panel.url_input.setEnabled(enabled)
-
-    def clear_results(self):
-        """Xóa kết quả hiện tại"""
-        self.scan_results = {}
-
-        # Reset overview
-        self.score_card.set_value("0")
-        self.https_card.set_value("❓")
-        self.time_card.set_value("0ms")
-        self.code_card.set_value("---")
-
-        self.url_label.setText("Chưa có dữ liệu")
-        self.online_label.setText("Chưa có dữ liệu")
-        self.status_explanation.setText("Chưa có dữ liệu")
-
-        # Reset security checks
-        self.security_checks.update_checks({})
-
-        # Reset security tab
-        self.headers_table.setRowCount(0)
-        self.server_label.setText("Chưa có dữ liệu")
-        self.server_version_label.setText("Chưa có dữ liệu")
-        self.directory_listing_label.setText("Chưa có dữ liệu")
-
-        # Reset comparison tab
-        self.score_progress.update_score(0)
-        self.score_details_label.setText("Điểm: 0/100 (0%)")
-        self.benchmark_label.setText("Mức độ: Chưa có dữ liệu")
-        self.comparison_list.clear()
-        self.recommendations_text.clear()
-
-        # Reset details tab
-        self.warnings_text.clear()
-        self.raw_data_text.clear()
-
-        # Clear URL input
-        self.input_panel.clear_url()
-
-        self.status_bar.showMessage("Đã xóa kết quả. Sẵn sàng quét mới.")
-
-    def new_scan(self):
-        """Bắt đầu quét mới"""
-        self.clear_results()
-
-    def export_report(self):
-        """Xuất báo cáo - GỌI TỪ GUI"""
-        if not self.scan_results:
-            QMessageBox.warning(self, "Không có dữ liệu", "Vui lòng quét website trước!")
-            return
-
-        # Hiển thị hộp thoại chọn file
-        file_path, _selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Lưu báo cáo",
-            "",
-            "PDF Files (*.pdf);;HTML Files (*.html);;JSON Files (*.json);;Text Files (*.txt)",
-        )
-
-        if not file_path:
-            return
-        file_type = os.path.splitext(file_path)[1].lstrip(".").lower()
-        if file_type not in ("pdf", "html", "json", "txt"):
-            file_type = "txt"
-        try:
-            ReportExporter(self.scan_results).export_report(file_path, file_type)
-        except ExportError as exc:
-            QMessageBox.critical(self, "Lỗi", str(exc))
-            return
-
-        msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("Xuất báo cáo")
-        msg_box.setIcon(QMessageBox.Icon.Information)
-        msg_box.setText(
-            f"Đã xuất báo cáo {file_type.upper()} thành công.\n\n"
-            f"Tệp: {os.path.basename(file_path)}\n"
-            f"Kích thước: {os.path.getsize(file_path):,} bytes"
-        )
-        open_button = msg_box.addButton("Mở thư mục", QMessageBox.ButtonRole.ActionRole)
-        msg_box.addButton(QMessageBox.StandardButton.Ok)
-        msg_box.exec()
-        if msg_box.clickedButton() is open_button:
-            folder = os.path.dirname(os.path.abspath(file_path))
-            if sys.platform == "win32":
-                os.startfile(folder)  # noqa: S606
-            elif sys.platform == "darwin":
-                subprocess.call(["open", folder])  # noqa: S603, S607
-            else:
-                subprocess.call(["xdg-open", folder])  # noqa: S603, S607
-
-    def create_basic_checks_tab(self):
-        """Tạo tab Basic Checks cho quét nâng cao - Phiên bản đơn giản"""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        layout.setContentsMargins(10, 10, 10, 10)
+        self.setWindowTitle(f"webaudit-kit {__version__}")
+        self.resize(1320, 840)
+        self.setMinimumSize(1080, 680)
+
+        self.result: dict[str, Any] | None = None
+        self.findings: list[Finding] = []
+        self.thread: ScanThread | None = None
+        self.authorised_targets: set[str] = set()
+        self.profile_label = PROFILES[0][0]
+
+        root = QWidget()
+        root.setObjectName("Root")
+        self.setCentralWidget(root)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._build_top_bar())
+
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.nav = QListWidget()
+        self.nav.setObjectName("Nav")
+        self.nav.setFixedWidth(190)
+        for name in PAGES:
+            QListWidgetItem(name, self.nav)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_dashboard())
+        self.stack.addWidget(self._build_findings())
+        self.stack.addWidget(self._build_headers())
+        self.stack.addWidget(self._build_log())
+        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.nav.setCurrentRow(0)
+        body.addWidget(self.nav)
+        body.addWidget(self.stack, 1)
+        outer.addLayout(body, 1)
+
+        self._build_menu()
+        self._build_status_bar()
+        self._install_log_handler()
+        self._render()
+
+    # ------------------------------------------------------------------ layout
+
+    def _build_top_bar(self) -> QFrame:
+        bar = QFrame()
+        bar.setObjectName("TopBar")
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(18, 12, 18, 12)
         layout.setSpacing(10)
 
-        # ===== PANEL QUÉT NÂNG CAO =====
-        self.advanced_panel = AdvancedScanPanel()
-        layout.addWidget(self.advanced_panel)
+        brand = QLabel("webaudit")
+        brand.setObjectName("Brand")
+        accent = QLabel("kit")
+        accent.setObjectName("BrandAccent")
+        brand_box = QHBoxLayout()
+        brand_box.setSpacing(2)
+        brand_box.addWidget(brand)
+        brand_box.addWidget(accent)
+        layout.addLayout(brand_box)
+        layout.addSpacing(18)
 
-        # ===== KẾT QUẢ QUÉT =====
-        results_group = QGroupBox("📊 KẾT QUẢ QUÉT")
-        results_layout = QVBoxLayout()
+        self.target_input = QLineEdit()
+        self.target_input.setObjectName("Target")
+        self.target_input.setPlaceholderText("Target URL or domain, e.g. https://example.com")
+        self.target_input.setClearButtonEnabled(True)
+        self.target_input.returnPressed.connect(self.start_scan)
+        layout.addWidget(self.target_input, 1)
 
-        # Chỉ cần 1 text edit cho tất cả kết quả
-        self.basic_results_text = QTextEdit()
-        self.basic_results_text.setReadOnly(True)
-        self.basic_results_text.setPlaceholderText("Kết quả quét sẽ hiển thị ở đây...")
-        self.basic_results_text.setMaximumHeight(300)
+        self.profile = QComboBox()
+        for label, _checks in PROFILES:
+            self.profile.addItem(label)
+        self.profile.setMinimumWidth(250)
+        self.profile.setToolTip(
+            "Quick scan sends ordinary requests only. Other profiles send active probes."
+        )
+        layout.addWidget(self.profile)
 
-        results_layout.addWidget(self.basic_results_text)
-        results_group.setLayout(results_layout)
-        layout.addWidget(results_group)
+        self.scan_button = QPushButton("Start scan")
+        self.scan_button.setObjectName("Primary")
+        self.scan_button.setMinimumWidth(110)
+        self.scan_button.clicked.connect(self.start_scan)
+        layout.addWidget(self.scan_button)
 
-        # ===== NÚT ĐIỀU KHIỂN =====
-        # Tạo layout container để căn giữa
-        button_container = QWidget()
-        button_layout = QHBoxLayout(button_container)
-        button_layout.setContentsMargins(0, 0, 0, 0)
+        self.export_button = QPushButton("Export report")
+        self.export_button.clicked.connect(self.export_report)
+        layout.addWidget(self.export_button)
+        return bar
 
-        # Thêm stretch trước để đẩy nút vào giữa
-        button_layout.addStretch()
+    def _page(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(26, 22, 26, 22)
+        layout.setSpacing(16)
+        head = QVBoxLayout()
+        head.setSpacing(2)
+        heading = QLabel(title)
+        heading.setObjectName("PageTitle")
+        sub = QLabel(subtitle)
+        sub.setObjectName("Muted")
+        head.addWidget(heading)
+        head.addWidget(sub)
+        layout.addLayout(head)
+        return page, layout
 
-        button_layout = QHBoxLayout()
+    def _build_dashboard(self) -> QWidget:
+        page, layout = self._page("Dashboard", "Overview of the latest scan")
 
-        clear_btn = QPushButton("🗑️ Xóa kết quả")
-        clear_btn.setObjectName("secondaryButton")
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        score_panel, score_layout = panel("Security score")
+        self.ring = ScoreRing()
+        score_layout.addWidget(self.ring, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.rating = QLabel("No scan yet")
+        self.rating.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.rating.setObjectName("Muted")
+        score_layout.addWidget(self.rating)
+        score_panel.setFixedWidth(240)
+        top.addWidget(score_panel)
 
-        clear_btn.clicked.connect(self.clear_basic_checks_results)
-        button_layout.addWidget(clear_btn)
-        clear_btn.setFixedWidth(120)  # Đặt chiều rộng cố định
-        clear_btn.setMinimumHeight(35)  # Đặt chiều cao
-        clear_btn.clicked.connect(self.clear_basic_checks_results)
-        button_layout.addWidget(clear_btn)
+        info_panel, info_layout = panel("Target")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(28)
+        grid.setVerticalSpacing(16)
+        self.cards = {
+            name: StatCard(name)
+            for name in ("URL", "HTTP status", "Response time", "HTTPS", "Server", "Scan profile")
+        }
+        for i, card in enumerate(self.cards.values()):
+            grid.addWidget(card, i // 3, i % 3)
+        info_layout.addLayout(grid)
+        info_layout.addStretch(1)
+        top.addWidget(info_panel, 1)
+        layout.addLayout(top)
 
-        # Thêm stretch sau để đẩy nút vào giữa
-        button_layout.addStretch()
+        sev_panel, sev_layout = panel("Findings by severity")
+        tiles = QHBoxLayout()
+        tiles.setSpacing(12)
+        self.tiles = {level: SeverityTile(level) for level in Severity}
+        for tile in self.tiles.values():
+            tiles.addWidget(tile)
+        sev_layout.addLayout(tiles)
+        self.sev_bar = SeverityBar()
+        sev_layout.addWidget(self.sev_bar)
+        layout.addWidget(sev_panel)
 
-        layout.addWidget(button_container)
+        top_panel, top_layout = panel("Top findings")
+        self.top_table = _table(["Severity", "Issue", "Location"])
+        self.top_table.setItemDelegateForColumn(0, SeverityDelegate(self.top_table))
+        hh = self.top_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.top_table.setColumnWidth(0, 110)
+        self.top_table.cellDoubleClicked.connect(lambda row, _col: self._open_finding(row))
+        top_layout.addWidget(self.top_table)
+        self.top_empty = QLabel("Enter a target above and start a scan.")
+        self.top_empty.setObjectName("Empty")
+        self.top_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        top_layout.addWidget(self.top_empty, 1)
+        layout.addWidget(top_panel, 1)
+        return page
 
-        # Kết nối signals từ AdvancedScanPanel
-        if hasattr(self, "advanced_panel"):
-            self.advanced_panel.scanBasicChecks.connect(
-                lambda url: self.start_basic_scan(url, "common_vulns")
+    def _build_findings(self) -> QWidget:
+        page, layout = self._page("Findings", "Issues found, most severe first")
+
+        tools = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Filter by text...")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._apply_filter)
+        self.sev_filter = QComboBox()
+        self.sev_filter.addItems(["All severities"] + [s.value for s in Severity])
+        self.sev_filter.currentIndexChanged.connect(self._apply_filter)
+        self.finding_count = QLabel("")
+        self.finding_count.setObjectName("Muted")
+        tools.addWidget(self.search, 1)
+        tools.addWidget(self.sev_filter)
+        tools.addWidget(self.finding_count)
+        layout.addLayout(tools)
+
+        split = QSplitter(Qt.Orientation.Vertical)
+        self.table = _table(["Severity", "Issue", "Category", "Location"])
+        self.table.setItemDelegateForColumn(0, SeverityDelegate(self.table))
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 110)
+        self.table.itemSelectionChanged.connect(self._show_detail)
+        self.detail = QTextBrowser()
+        split.addWidget(self.table)
+        split.addWidget(self.detail)
+        split.setSizes([420, 240])
+        layout.addWidget(split, 1)
+        return page
+
+    def _build_headers(self) -> QWidget:
+        page, layout = self._page(
+            "Security headers", "HTTP response headers that harden the browser"
+        )
+        self.header_table = _table(["Header", "Status", "Value", "Purpose"])
+        hh = self.header_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.header_table, 1)
+        return page
+
+    def _build_log(self) -> QWidget:
+        page, layout = self._page("Activity log", "What the scanner is doing, as it happens")
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        mono = QFont("Cascadia Mono")
+        mono.setStyleHint(QFont.StyleHint.Monospace)
+        mono.setPointSizeF(9.5)
+        self.log_view.setFont(mono)
+        self.log_view.setMaximumBlockCount(5000)
+        layout.addWidget(self.log_view, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        clear = QPushButton("Clear")
+        clear.setObjectName("Ghost")
+        clear.clicked.connect(self.log_view.clear)
+        row.addWidget(clear)
+        layout.addLayout(row)
+        return page
+
+    def _build_menu(self) -> None:
+        menu = self.menuBar()
+        file_menu = menu.addMenu("&File")
+        self._action(file_menu, "New scan", "Ctrl+N", self.new_scan)
+        self._action(file_menu, "Export report...", "Ctrl+E", self.export_report)
+        file_menu.addSeparator()
+        self._action(file_menu, "Quit", "Ctrl+Q", self.close)
+
+        view_menu = menu.addMenu("&View")
+        for i, name in enumerate(PAGES):
+            self._action(
+                view_menu, name, f"Ctrl+{i + 1}", lambda _=False, i=i: self.nav.setCurrentRow(i)
             )
-            self.advanced_panel.scanXSS.connect(lambda url: self.start_basic_scan(url, "xss"))
-            self.advanced_panel.scanOpenRedirect.connect(
-                lambda url: self.start_basic_scan(url, "open_redirect")
+
+        help_menu = menu.addMenu("&Help")
+        self._action(help_menu, "Authorised use", None, self._show_authorised_use)
+        self._action(help_menu, "About webaudit-kit", None, self._show_about)
+
+    def _action(self, menu, text: str, shortcut: str | None, slot) -> QAction:
+        action = QAction(text, self)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        action.triggered.connect(slot)
+        menu.addAction(action)
+        return action
+
+    def _build_status_bar(self) -> None:
+        bar = self.statusBar()
+        self.status = QLabel("Ready")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setFixedWidth(160)
+        self.progress.setTextVisible(False)
+        self.progress.hide()
+        bar.addWidget(self.status, 1)
+        bar.addPermanentWidget(self.progress)
+        bar.addPermanentWidget(QLabel(f"v{__version__}"))
+
+    def _install_log_handler(self) -> None:
+        self.log_handler = QtLogHandler()
+        self.log_handler.emitter.message.connect(self.log_view.appendPlainText)
+        logger = logging.getLogger("webaudit")
+        logger.addHandler(self.log_handler)
+        if logger.level == logging.NOTSET or logger.level > logging.INFO:
+            logger.setLevel(logging.INFO)
+
+    # ------------------------------------------------------------------ actions
+
+    def start_scan(self) -> None:
+        if self.thread and self.thread.isRunning():
+            return
+        target = self.target_input.text().strip()
+        if not target:
+            self.target_input.setFocus()
+            self.status.setText("Enter a target URL or domain first.")
+            return
+        key = target.lower()
+        if key not in self.authorised_targets:
+            if AuthorisationDialog(target, self).exec() != QDialog.DialogCode.Accepted:
+                return
+            self.authorised_targets.add(key)
+
+        label, checks = PROFILES[self.profile.currentIndex()]
+        self.profile_label = label
+        self.log_view.appendPlainText(f"--- {label}: {target} ---")
+        self.thread = ScanThread(target, checks)
+        self.thread.progress.connect(self.status.setText)
+        self.thread.completed.connect(self._on_completed)
+        self.thread.failed.connect(self._on_failed)
+        self.thread.finished.connect(self._on_finished)
+        self._set_busy(True)
+        self.thread.start()
+
+    def new_scan(self) -> None:
+        if self.thread and self.thread.isRunning():
+            return
+        self.result = None
+        self.findings = []
+        self.target_input.clear()
+        self.target_input.setFocus()
+        self._render()
+        self.status.setText("Ready")
+
+    def export_report(self) -> None:
+        if not self.result:
+            QMessageBox.information(self, "Export report", "Run a scan before exporting a report.")
+            return
+        host = urlparse(str(self.result.get("url", ""))).hostname or "target"
+        default = f"webaudit-{host}-{_dt.date.today():%Y%m%d}.html"
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export report",
+            default,
+            "HTML report (*.html);;PDF report (*.pdf);;JSON (*.json);;Plain text (*.txt)",
+        )
+        if not path:
+            return
+        fmt = os.path.splitext(path)[1].lstrip(".").lower()
+        if fmt not in ("html", "pdf", "json", "txt"):
+            fmt, path = "html", path + ".html"
+        try:
+            ReportExporter(self.result).export_report(path, fmt)
+        except ExportError as exc:
+            QMessageBox.critical(self, "Export failed", str(exc))
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Report exported")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(f"Saved {os.path.basename(path)} ({os.path.getsize(path):,} bytes).")
+        open_file = box.addButton("Open report", QMessageBox.ButtonRole.AcceptRole)
+        open_dir = box.addButton("Open folder", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        if box.clickedButton() is open_file:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(path)))
+        elif box.clickedButton() is open_dir:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(os.path.abspath(path))))
+
+    # ------------------------------------------------------------------ scan events
+
+    def _set_busy(self, busy: bool) -> None:
+        self.scan_button.setEnabled(not busy)
+        self.scan_button.setText("Scanning..." if busy else "Start scan")
+        self.target_input.setEnabled(not busy)
+        self.profile.setEnabled(not busy)
+        self.export_button.setEnabled(not busy)
+        self.progress.setVisible(busy)
+
+    def _on_completed(self, result: dict[str, Any]) -> None:
+        self.show_result(result)
+        counts = severity_counts(self.findings)
+        self.status.setText(
+            f"Scan finished: {len(self.findings)} findings "
+            f"({counts[Severity.HIGH]} high, {counts[Severity.MEDIUM]} medium)."
+        )
+
+    def _on_failed(self, message: str) -> None:
+        self.status.setText(message)
+        QMessageBox.warning(self, "Scan failed", message)
+
+    def _on_finished(self) -> None:
+        self._set_busy(False)
+
+    def show_result(self, result: dict[str, Any]) -> None:
+        """Display a scan result (also used by tests and for screenshots)."""
+        self.result = result
+        self.findings = collect_findings(result)
+        self._render()
+
+    # ------------------------------------------------------------------ rendering
+
+    def _render(self) -> None:
+        r = self.result
+        counts = severity_counts(self.findings)
+
+        self.ring.set_score(float(r["score"]) if r else None)
+        self.rating.setText(score_label(float(r["score"])) if r else "No scan yet")
+        if r:
+            self.cards["URL"].set(str(r.get("url", "")))
+            code = int(r.get("http_code") or 0)
+            self.cards["HTTP status"].set(
+                str(code), theme.PASS if 200 <= code < 400 else theme.FAIL
             )
-            self.advanced_panel.scanDirectoryListing.connect(
-                lambda url: self.start_basic_scan(url, "directory")
+            self.cards["Response time"].set(f"{r.get('response_time', 0)} ms")
+            https = bool(r.get("https"))
+            self.cards["HTTPS"].set(
+                "Enforced" if https else "Not enforced", theme.PASS if https else theme.FAIL
             )
+            self.cards["Server"].set(str(r.get("server") or "Not disclosed"))
+            self.cards["Scan profile"].set(self.profile_label)
+        else:
+            for card in self.cards.values():
+                card.set("--")
 
-        # Khởi tạo lưu trữ kết quả
-        self.basic_check_results = {}
+        for level, tile in self.tiles.items():
+            tile.set_count(counts[level])
+        self.sev_bar.set_counts(counts)
 
-        return widget
+        top = self.findings[:6]
+        self.top_table.setRowCount(len(top))
+        for row, f in enumerate(top):
+            for col, text in enumerate((f.severity.value, f.title, f.location)):
+                self.top_table.setItem(row, col, QTableWidgetItem(text))
+        self.top_table.setVisible(bool(top))
+        self.top_empty.setVisible(not top)
+        self.top_empty.setText("No findings." if r else "Enter a target above and start a scan.")
 
-    def show_about(self):
+        self.table.setRowCount(len(self.findings))
+        for row, f in enumerate(self.findings):
+            for col, text in enumerate((f.severity.value, f.title, f.category, f.location)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                self.table.setItem(row, col, item)
+        self._apply_filter()
+        self.detail.setHtml(self._empty_detail())
+
+        headers = (r or {}).get("headers") or {}
+        names = list(headers) or list(SECURITY_HEADERS)
+        self.header_table.setRowCount(len(names))
+        for row, name in enumerate(names):
+            value = headers.get(name)
+            status = QTableWidgetItem("--" if not r else ("Present" if value else "Missing"))
+            if r:
+                status.setForeground(_brush(theme.PASS if value else theme.FAIL))
+            cells = (
+                QTableWidgetItem(name),
+                status,
+                QTableWidgetItem(str(value or "")),
+                QTableWidgetItem(HEADER_NOTES.get(name, "")),
+            )
+            for col, item in enumerate(cells):
+                self.header_table.setItem(row, col, item)
+
+        findings_row = PAGES.index("Findings")
+        self.nav.item(findings_row).setText(
+            f"Findings  ({len(self.findings)})" if r else "Findings"
+        )
+
+    def _apply_filter(self) -> None:
+        text = self.search.text().strip().lower()
+        level = self.sev_filter.currentText()
+        shown = 0
+        for row, f in enumerate(self.findings):
+            haystack = " ".join((f.title, f.category, f.location, f.description)).lower()
+            visible = (level == "All severities" or f.severity.value == level) and text in haystack
+            self.table.setRowHidden(row, not visible)
+            shown += visible
+        total = len(self.findings)
+        self.finding_count.setText(f"{shown} of {total}" if total else "")
+
+    def _open_finding(self, row: int) -> None:
+        self.nav.setCurrentRow(PAGES.index("Findings"))
+        self.table.selectRow(row)
+
+    def _empty_detail(self) -> str:
+        msg = "Select a finding to see its details." if self.findings else "No findings to show."
+        return f"<p style='color:{theme.MUTED}'>{msg}</p>"
+
+    def _show_detail(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            self.detail.setHtml(self._empty_detail())
+            return
+        f = self.findings[rows[0].row()]
+        e = html.escape
+        color = theme.SEVERITY[f.severity]
+        evidence = "".join(f"<li><code>{e(x)}</code></li>" for x in f.evidence)
+        self.detail.setHtml(
+            f"<h3 style='margin:0'>{e(f.title)}</h3>"
+            f"<p><span style='color:{color};font-weight:700'>{f.severity.value}</span>"
+            f" &middot; <span style='color:{theme.MUTED}'>{e(f.category)}</span></p>"
+            f"<p><b>Location</b><br><code>{e(f.location)}</code></p>"
+            f"<p><b>Description</b><br>{e(f.description)}</p>"
+            + (f"<p><b>Recommendation</b><br>{e(f.recommendation)}</p>" if f.recommendation else "")
+            + (f"<p><b>Evidence</b></p><ul>{evidence}</ul>" if evidence else "")
+        )
+
+    # ------------------------------------------------------------------ dialogs
+
+    def _show_authorised_use(self) -> None:
+        QMessageBox.information(
+            self,
+            "Authorised use",
+            "Only scan websites you own or have written permission to test.\n\n"
+            "The quick scan sends ordinary requests. Other profiles send active probes "
+            "(harmless XSS and open-redirect markers, form submissions with quote "
+            "characters, requests for sensitive paths).",
+        )
+
+    def _show_about(self) -> None:
         QMessageBox.about(
             self,
-            "Giới thiệu",
-            "<h2>Website Security Scanner Pro</h2>"
-            "<p>Phiên bản: 1.0.0</p>"
-            "<p>Công cụ quét bảo mật website chuyên nghiệp</p>"
-            "<p>Phát triển với PyQt6</p>"
-            "<p>© 2025 - Website Security Scanner</p>",
+            "About webaudit-kit",
+            f"<b>webaudit-kit {__version__}</b><br>Basic website security auditing.<br><br>"
+            "MIT licensed. <a href='https://github.com/Tonystark300398/webaudit-kit'>"
+            "github.com/Tonystark300398/webaudit-kit</a>",
         )
+
+    def closeEvent(self, event) -> None:
+        logging.getLogger("webaudit").removeHandler(self.log_handler)
+        if self.thread and self.thread.isRunning():
+            self.thread.wait(3000)
+        super().closeEvent(event)
+
+
+# Name used by earlier versions.
+WebsiteScannerApp = MainWindow

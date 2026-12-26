@@ -42,14 +42,12 @@ def test_warnings_and_recommendations():
     recs = scan.generate_recommendations(False, NO_HEADERS, ["d"], "Apache/2.4.1")
     assert any("HTTPS" in w for w in warnings)
     assert any("Apache/2.4.1" in w for w in warnings)
-    assert any("Directory Listing" in r for r in recs)
-    assert len([r for r in recs if "header" in r]) == len(SECURITY_HEADERS)
+    assert any("directory listing" in r.lower() for r in recs)
+    assert len([r for r in recs if r.startswith("Add ")]) == len(SECURITY_HEADERS)
 
 
 def test_no_warnings_message_when_clean():
-    assert scan.generate_warnings(True, ALL_HEADERS, [], None) == [
-        "🔐 Không phát hiện rủi ro nghiêm trọng."
-    ]
+    assert scan.generate_warnings(True, ALL_HEADERS, [], None) == ["No significant risks detected."]
 
 
 def test_run_basic_scan_raises_when_unreachable(monkeypatch):

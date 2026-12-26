@@ -6,27 +6,55 @@ decides how to show them. PDF export needs the optional ``reportlab`` extra.
 
 from __future__ import annotations
 
-import datetime
+import datetime as _dt
+import html
 import json
 import logging
-import os
-import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+
+from webaudit import __version__
+from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
 
 log = logging.getLogger(__name__)
 
 SUPPORTED_FORMATS = ("pdf", "html", "json", "txt")
+
+SEVERITY_COLORS = {
+    Severity.HIGH: "#e5484d",
+    Severity.MEDIUM: "#f5a524",
+    Severity.LOW: "#3b9eff",
+    Severity.INFO: "#8b95a7",
+}
 
 
 class ExportError(Exception):
     """Raised when a report cannot be written."""
 
 
+def _now() -> str:
+    return _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def score_label(score: float) -> str:
+    """Return a one-word rating for a 0-100 score."""
+    if score >= 90:
+        return "Excellent"
+    if score >= 70:
+        return "Good"
+    if score >= 50:
+        return "Fair"
+    return "Poor"
+
+
 class ReportExporter:
-    """Class xử lý xuất báo cáo ra các định dạng khác nhau"""
+    """Write one scan result in any of :data:`SUPPORTED_FORMATS`."""
 
     def __init__(self, scan_results: dict[str, Any]) -> None:
         self.scan_results = scan_results
+        self.findings: list[Finding] = collect_findings(scan_results)
+        self.generated = _now()
 
     def export_report(self, file_path: str, file_type: str) -> None:
         """Write the report to ``file_path`` in ``file_type`` (pdf, html, json or txt).
@@ -34,533 +62,309 @@ class ReportExporter:
         Raises:
             ExportError: unsupported format, missing reportlab, or a write failure.
         """
-        exporters = {
+        exporters: dict[str, Callable[[str], None]] = {
             "pdf": self.export_pdf,
             "html": self.export_html,
             "json": self.export_json,
             "txt": self.export_text,
         }
         if file_type not in exporters:
-            raise ExportError(f"Định dạng {file_type} không được hỗ trợ!")
+            raise ExportError(f"Unsupported report format: {file_type}")
         try:
             exporters[file_type](file_path)
         except ExportError:
             raise
         except Exception as exc:
-            raise ExportError(f"Xuất báo cáo thất bại: {exc}") from exc
+            raise ExportError(f"Could not write the report: {exc}") from exc
         log.info("report written to %s", file_path)
 
-    def export_pdf(self, file_path):
-        """Xuất báo cáo PDF"""
+    # ------------------------------------------------------------------ data
+
+    def _summary(self) -> dict[str, Any]:
+        r = self.scan_results
+        counts = severity_counts(self.findings)
+        return {
+            "target": r.get("url", "N/A"),
+            "scanned_at": r.get("timestamp", ""),
+            "generated_at": self.generated,
+            "score": r.get("score", 0),
+            "rating": score_label(float(r.get("score", 0) or 0)),
+            "http_status": r.get("http_code", "N/A"),
+            "response_time_ms": r.get("response_time", 0),
+            "https": bool(r.get("https")),
+            "server": r.get("server") or "not disclosed",
+            "advanced_scan": bool(r.get("advanced")),
+            "findings": {level.value: counts[level] for level in Severity},
+        }
+
+    # ------------------------------------------------------------------ JSON
+
+    def export_json(self, file_path: str) -> None:
+        payload = {
+            "tool": f"webaudit-kit {__version__}",
+            "summary": self._summary(),
+            "findings": [f.to_dict() for f in self.findings],
+            "security_headers": self.scan_results.get("headers", {}),
+            "raw": self.scan_results,
+        }
+        Path(file_path).write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
+
+    # ------------------------------------------------------------------ TXT
+
+    def export_text(self, file_path: str) -> None:
+        s = self._summary()
+        lines = [
+            "WEBAUDIT-KIT SECURITY REPORT",
+            "=" * 72,
+            f"Target         : {s['target']}",
+            f"Generated      : {s['generated_at']}",
+            f"Security score : {s['score']}/100 ({s['rating']})",
+            f"HTTP status    : {s['http_status']}  ({s['response_time_ms']} ms)",
+            f"HTTPS          : {'yes' if s['https'] else 'no'}",
+            f"Server         : {s['server']}",
+            "",
+            "FINDINGS BY SEVERITY",
+            "-" * 72,
+            *(f"  {level:<7}: {count}" for level, count in s["findings"].items()),
+            "",
+            "SECURITY HEADERS",
+            "-" * 72,
+        ]
+        for name, value in (self.scan_results.get("headers") or {}).items():
+            lines.append(
+                f"  [{'PASS' if value else 'FAIL'}] {name}" + (f": {value}" if value else "")
+            )
+        lines += ["", "FINDINGS", "-" * 72]
+        if not self.findings:
+            lines.append("  No findings.")
+        for i, f in enumerate(self.findings, 1):
+            lines += [
+                f"{i:>3}. [{f.severity.value.upper()}] {f.title}",
+                f"     Location      : {f.location}",
+                f"     Description   : {f.description}",
+            ]
+            if f.recommendation:
+                lines.append(f"     Recommendation: {f.recommendation}")
+            lines += [f"     Evidence      : {e}" for e in f.evidence]
+            lines.append("")
+        lines += ["-" * 72, f"Generated by webaudit-kit {__version__}. Authorised testing only."]
+        Path(file_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # ------------------------------------------------------------------ HTML
+
+    def export_html(self, file_path: str) -> None:
+        s = self._summary()
+        e = html.escape
+
+        def chip(level: Severity) -> str:
+            return f'<span class="sev" style="background:{SEVERITY_COLORS[level]}">{level.value}</span>'
+
+        counts = "".join(
+            f'<div class="count"><div class="n" style="color:{SEVERITY_COLORS[Severity(level)]}">{n}</div>'
+            f'<div class="l">{level}</div></div>'
+            for level, n in s["findings"].items()
+        )
+        header_rows = "".join(
+            f"<tr><td>{e(name)}</td><td>{'<b class=ok>Present</b>' if value else '<b class=bad>Missing</b>'}</td>"
+            f"<td class=mono>{e(str(value or ''))}</td></tr>"
+            for name, value in (self.scan_results.get("headers") or {}).items()
+        )
+        finding_rows = (
+            "".join(
+                f"<tr><td>{chip(f.severity)}</td><td><b>{e(f.title)}</b><div class=muted>{e(f.category)}</div></td>"
+                f"<td class=mono>{e(f.location)}</td><td>{e(f.description)}"
+                + (
+                    f"<div class=fix><b>Fix:</b> {e(f.recommendation)}</div>"
+                    if f.recommendation
+                    else ""
+                )
+                + (
+                    "<ul class=ev>"
+                    + "".join(f"<li class=mono>{e(x)}</li>" for x in f.evidence)
+                    + "</ul>"
+                    if f.evidence
+                    else ""
+                )
+                + "</td></tr>"
+                for f in self.findings
+            )
+            or '<tr><td colspan="4" class="muted">No findings.</td></tr>'
+        )
+
+        doc = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security report: {e(str(s["target"]))}</title>
+<style>
+ :root {{ --bg:#0f141b; --panel:#161d27; --line:#263042; --text:#e6eaf0; --muted:#8b95a7; --accent:#2dd4bf; }}
+ * {{ box-sizing:border-box; }}
+ body {{ margin:0; font:14px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }}
+ header {{ padding:28px 40px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:flex-end; }}
+ header h1 {{ margin:0; font-size:20px; font-weight:600; }} header .brand {{ color:var(--accent); font-weight:700; letter-spacing:.04em; }}
+ main {{ padding:28px 40px; max-width:1200px; }}
+ .grid {{ display:grid; grid-template-columns:220px 1fr; gap:20px; }}
+ .panel {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:20px; }}
+ .score {{ font-size:54px; font-weight:700; line-height:1; }} .score small {{ font-size:18px; color:var(--muted); }}
+ .kv {{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }} .kv div span {{ display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }}
+ .counts {{ display:flex; gap:12px; margin-top:16px; }} .count {{ flex:1; background:#0f141b; border:1px solid var(--line); border-radius:8px; padding:10px; text-align:center; }}
+ .count .n {{ font-size:24px; font-weight:700; }} .count .l {{ color:var(--muted); font-size:12px; }}
+ h2 {{ font-size:15px; margin:28px 0 10px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }}
+ table {{ width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }}
+ th, td {{ text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }}
+ th {{ font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; background:#121923; }}
+ .sev {{ color:#0b0f14; font-weight:700; font-size:12px; padding:2px 8px; border-radius:999px; white-space:nowrap; }}
+ .mono {{ font-family:Consolas,"Cascadia Mono",monospace; font-size:12.5px; word-break:break-all; }}
+ .muted {{ color:var(--muted); font-size:12px; }} .fix {{ margin-top:6px; color:#b7f5ea; }} .ev {{ margin:6px 0 0; padding-left:18px; color:var(--muted); }}
+ .ok {{ color:#46c37b; }} .bad {{ color:#e5484d; }}
+ footer {{ padding:20px 40px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); }}
+</style></head><body>
+<header><div><div class="brand">WEBAUDIT-KIT</div><h1>Security assessment report</h1></div>
+<div class="muted">Generated {e(s["generated_at"])}</div></header>
+<main>
+<div class="grid">
+ <div class="panel"><div class="muted">SECURITY SCORE</div><div class="score">{s["score"]}<small>/100</small></div><div>{e(s["rating"])}</div></div>
+ <div class="panel">
+  <div class="kv">
+   <div><span>Target</span><b class="mono">{e(str(s["target"]))}</b></div>
+   <div><span>HTTP status</span>{e(str(s["http_status"]))} &middot; {e(str(s["response_time_ms"]))} ms</div>
+   <div><span>HTTPS</span>{"Yes" if s["https"] else "No"}</div>
+   <div><span>Server</span>{e(str(s["server"]))}</div>
+   <div><span>Scan type</span>{"Full (basic + advanced)" if s["advanced_scan"] else "Quick (basic)"}</div>
+   <div><span>Findings</span>{len(self.findings)}</div>
+  </div>
+  <div class="counts">{counts}</div>
+ </div>
+</div>
+<h2>Findings</h2>
+<table><thead><tr><th>Severity</th><th>Issue</th><th>Location</th><th>Details</th></tr></thead><tbody>{finding_rows}</tbody></table>
+<h2>Security headers</h2>
+<table><thead><tr><th>Header</th><th>Status</th><th>Value</th></tr></thead><tbody>{header_rows}</tbody></table>
+</main>
+<footer>Generated by webaudit-kit {__version__}. Results are indicative; confirm findings manually. Test only systems you are authorised to assess.</footer>
+</body></html>
+"""
+        Path(file_path).write_text(doc, encoding="utf-8")
+
+    # ------------------------------------------------------------------ PDF
+
+    def export_pdf(self, file_path: str) -> None:
         try:
-            # Import reportlab
             from reportlab.lib import colors
-            from reportlab.lib.enums import TA_CENTER
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-            from reportlab.lib.units import inch
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-            # Đăng ký font tiếng Việt
-            font_name = self._register_vietnamese_font()
-
-            # Tạo document
-            doc = SimpleDocTemplate(file_path, pagesize=A4)
-            story = []
-
-            # Định nghĩa styles
-            styles = getSampleStyleSheet()
-
-            title_style = ParagraphStyle(
-                "CustomTitle",
-                parent=styles["Heading1"],
-                fontName=font_name,
-                fontSize=22,
-                textColor=colors.HexColor("#4CAF50"),
-                spaceAfter=25,
-                alignment=TA_CENTER,
+            from reportlab.lib.units import mm
+            from reportlab.platypus import (
+                Paragraph,
+                SimpleDocTemplate,
+                Spacer,
+                Table,
+                TableStyle,
             )
-
-            heading_style = ParagraphStyle(
-                "CustomHeading",
-                parent=styles["Heading2"],
-                fontName=font_name,
-                fontSize=14,
-                textColor=colors.HexColor("#2196F3"),
-                spaceAfter=10,
-                spaceBefore=15,
-            )
-
-            normal_style = ParagraphStyle(
-                "CustomNormal",
-                parent=styles["Normal"],
-                fontName=font_name,
-                fontSize=10,
-                textColor=colors.black,
-                spaceAfter=5,
-            )
-
-            # 1. Tiêu đề
-            title = Paragraph("<b>BÁO CÁO BẢO MẬT WEBSITE</b>", title_style)
-            story.append(title)
-
-            # 2. Thông tin cơ bản
-            story.append(
-                Paragraph(f"<b>Thời gian:</b> {time.strftime('%H:%M:%S %d/%m/%Y')}", normal_style)
-            )
-            story.append(
-                Paragraph(f"<b>URL:</b> {self.scan_results.get('url', 'N/A')}", normal_style)
-            )
-            story.append(Spacer(1, 15))
-
-            # 3. Tổng quan
-            story.append(Paragraph("<b>TỔNG QUAN</b>", heading_style))
-
-            # Tính điểm và trạng thái
-            score = self.scan_results.get("score", 0)
-            score_status = self._get_score_status(score)
-
-            # # Tạo table tổng quan
-            overview_data = [
-                ["Thông số", "Giá trị", "Trạng thái"],
-                ["Điểm bảo mật", f"{score}/100", score_status],
-                [
-                    "HTTPS",
-                    "Có" if self.scan_results.get("https") else "Không",
-                    "ĐẠT" if self.scan_results.get("https") else "KHÔNG ĐẠT",
-                ],
-                [
-                    "HTTP Code",
-                    str(self.scan_results.get("http_code", "---")),
-                    self._get_http_status(self.scan_results.get("http_code", 0)),
-                ],
-                [
-                    "Thời gian phản hồi",
-                    f"{self.scan_results.get('response_time', 0)}ms",
-                    "Tốt" if self.scan_results.get("response_time", 1000) < 1000 else "Chậm",
-                ],
-                [
-                    "Trạng thái",
-                    "ONLINE" if self.scan_results.get("online") else "OFFLINE",
-                    "ĐẠT" if self.scan_results.get("online") else "KHÔNG ĐẠT",
-                ],
-            ]
-            # Tạo table tổng quan - Phiên bản chuyên nghiệp
-            overview_table = Table(overview_data, colWidths=[2 * inch, 2 * inch, 1.5 * inch])
-            overview_table.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4CAF50")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                        ("FONTNAME", (0, 0), (-1, 0), font_name),
-                        ("FONTSIZE", (0, 0), (-1, 0), 11),
-                        ("BOTTOMPADDING", (0, 0), (-1, 0), 10),
-                        ("BACKGROUND", (0, 1), (-1, -1), colors.white),
-                        ("GRID", (0, 0), (-1, -1), 1, colors.grey),
-                        ("FONTSIZE", (0, 1), (-1, -1), 9),
-                        ("FONTNAME", (0, 1), (-1, -1), font_name),
-                    ]
-                )
-            )
-
-            story.append(overview_table)
-            story.append(Spacer(1, 15))
-
-            # 4. Security Headers
-            story.append(Paragraph("<b>SECURITY HEADERS</b>", heading_style))
-
-            headers = self.scan_results.get("headers", {})
-            if headers:
-                headers_data = [["Header", "Giá trị", "Trạng thái"]]
-                important_headers = [
-                    "Strict-Transport-Security",
-                    "X-Frame-Options",
-                    "X-Content-Type-Options",
-                    "Content-Security-Policy",
-                ]
-
-                for header in important_headers:
-                    value = headers.get(header)
-                    has_header = bool(value)
-                    display_value = (
-                        value[:50] + "..." if value and len(value) > 50 else (value or "Thiếu")
-                    )
-                    status = "ĐẠT" if has_header else "KHÔNG ĐẠT"
-                    headers_data.append([header, display_value, status])
-
-                headers_table = Table(headers_data, colWidths=[2.5 * inch, 2.5 * inch, 0.8 * inch])
-                headers_table.setStyle(
-                    TableStyle(
-                        [
-                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2196F3")),
-                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
-                            ("ALIGN", (2, 1), (2, -1), "CENTER"),
-                            ("FONTNAME", (0, 0), (-1, 0), font_name),
-                            ("FONTSIZE", (0, 0), (-1, 0), 10),
-                            ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
-                            ("BACKGROUND", (0, 1), (-1, -1), colors.white),
-                            ("GRID", (0, 0), (-1, -1), 1, colors.lightgrey),
-                            ("FONTSIZE", (0, 1), (-1, -1), 9),
-                            ("FONTNAME", (0, 1), (-1, -1), font_name),
-                            (
-                                "ROWBACKGROUNDS",
-                                (0, 1),
-                                (-1, -1),
-                                [colors.white, colors.HexColor("#f9f9f9")],
-                            ),
-                        ]
-                    )
-                )
-                story.append(headers_table)
-            else:
-                story.append(Paragraph("Không có thông tin headers", normal_style))
-
-            story.append(Spacer(1, 15))
-
-            # 5. Cảnh báo bảo mật
-            story.append(Paragraph("<b>CẢNH BÁO BẢO MẬT</b>", heading_style))
-
-            warnings = self.scan_results.get("warnings", [])
-            if warnings:
-                for warning in warnings:
-                    warning_text = f"• {warning}"
-                    warning_para = Paragraph(
-                        warning_text,
-                        ParagraphStyle(
-                            "Warning",
-                            parent=normal_style,
-                            fontName=font_name,
-                            textColor=colors.red,
-                            leftIndent=15,
-                        ),
-                    )
-                    story.append(warning_para)
-            else:
-                story.append(Paragraph("Không phát hiện rủi ro nghiêm trọng.", normal_style))
-
-            story.append(Spacer(1, 15))
-
-            # 6. Đề xuất cải thiện
-            story.append(Paragraph("<b>ĐỀ XUẤT CẢI THIỆN</b>", heading_style))
-
-            recommendations = self.scan_results.get("recommendations", [])
-            if recommendations:
-                for rec in recommendations:
-                    rec_para = Paragraph(
-                        f"• {rec}",
-                        ParagraphStyle(
-                            "Recommendation",
-                            parent=normal_style,
-                            fontName=font_name,
-                            textColor=colors.HexColor("#4CAF50"),
-                            leftIndent=15,
-                        ),
-                    )
-                    story.append(rec_para)
-            else:
-                story.append(
-                    Paragraph(
-                        "Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.",
-                        normal_style,
-                    )
-                )
-
-            story.append(Spacer(1, 15))
-
-            # 7. Thông tin thêm
-            story.append(Paragraph("<b>THÔNG TIN THÊM</b>", heading_style))
-
-            server = self.scan_results.get("server", "Không xác định")
-            story.append(Paragraph(f"<b>Server:</b> {server}", normal_style))
-
-            dirs = self.scan_results.get("directory_listing", [])
-            if dirs:
-                story.append(
-                    Paragraph(
-                        f"<b>Directory Listing:</b> Phát hiện {len(dirs)} thư mục", normal_style
-                    )
-                )
-            else:
-                story.append(Paragraph("<b>Directory Listing:</b> Không phát hiện", normal_style))
-
-            # 8. Footer
-            story.append(Spacer(1, 25))
-            footer_text = f"Báo cáo được tạo bởi Security Scanner Pro • Trang 1/1 • {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}"
-            footer = Paragraph(
-                footer_text,
-                ParagraphStyle(
-                    "Footer",
-                    parent=normal_style,
-                    fontName=font_name,
-                    fontSize=8,
-                    textColor=colors.grey,
-                    alignment=TA_CENTER,
-                ),
-            )
-            story.append(footer)
-
-            # Build PDF
-            doc.build(story)
-            return True
-
         except ImportError as exc:
             raise ExportError(
-                'Thư viện ReportLab chưa được cài đặt. Cài bằng: pip install "webaudit-kit[pdf]"'
+                'ReportLab is not installed. Install it with: pip install "webaudit-kit[pdf]"'
             ) from exc
 
-    def export_html(self, file_path):
-        """Xuất báo cáo HTML"""
-        html = f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <title>Website Security Report</title>
-            <style>
-                body {{ font-family: Arial, sans-serif; margin: 40px; background-color: #f5f5f5; }}
-                .container {{ max-width: 1000px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 0 20px rgba(0,0,0,0.1); }}
-                .header {{ color: #4CAF50; border-bottom: 3px solid #4CAF50; padding-bottom: 15px; margin-bottom: 30px; }}
-                .metric {{ background: #f9f9f9; padding: 20px; margin: 15px 0; border-radius: 8px; border-left: 5px solid #4CAF50; }}
-                .warning {{ color: #F44336; background: #ffebee; padding: 10px; border-radius: 5px; margin: 5px 0; }}
-                .success {{ color: #4CAF50; }}
-                table {{ width: 100%; border-collapse: collapse; margin: 20px 0; }}
-                th, td {{ padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }}
-                th {{ background-color: #4CAF50; color: white; font-weight: bold; }}
-                tr:hover {{ background-color: #f5f5f5; }}
-                .status-ok {{ color: #4CAF50; font-weight: bold; }}
-                .status-fail {{ color: #F44336; font-weight: bold; }}
-                .footer {{ margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd; color: #666; text-align: center; font-size: 12px; }}
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <h1 class="header">🔐 BÁO CÁO BẢO MẬT WEBSITE</h1>
+        s = self._summary()
+        e = html.escape
+        styles = getSampleStyleSheet()
+        h1 = ParagraphStyle("h1", parent=styles["Title"], fontSize=18, alignment=0, spaceAfter=2)
+        h2 = ParagraphStyle(
+            "h2", parent=styles["Heading2"], fontSize=12, spaceBefore=12, spaceAfter=6
+        )
+        body = ParagraphStyle("body", parent=styles["BodyText"], fontSize=9, leading=12)
+        small = ParagraphStyle("small", parent=body, fontSize=8, textColor=colors.grey)
 
-                <div class="metric">
-                    <p><strong>Thời gian:</strong> {time.strftime("%H:%M:%S %d/%m/%Y")}</p>
-                    <p><strong>URL:</strong> {self.scan_results.get("url", "N/A")}</p>
-                    <p><strong>Điểm bảo mật:</strong> <span class="{"status-ok" if self.scan_results.get("score", 0) >= 70 else "status-fail"}">{self.scan_results.get("score", 0)}/100</span></p>
-                </div>
+        grid = TableStyle(
+            [
+                ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5),
+                ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f6f7f9")]),
+            ]
+        )
 
-                <h2>📊 TỔNG QUAN</h2>
-                <table>
-                    <tr>
-                        <th>Thông số</th>
-                        <th>Giá trị</th>
-                        <th>Trạng thái</th>
-                    </tr>
-                    <tr>
-                        <td>Điểm bảo mật</td>
-                        <td>{self.scan_results.get("score", 0)}/100</td>
-                        <td class="{"status-ok" if self.scan_results.get("score", 0) >= 70 else "status-fail"}">{self._get_score_status(self.scan_results.get("score", 0))}</td>
-                    </tr>
-                    <tr>
-                        <td>HTTPS</td>
-                        <td>{"Có" if self.scan_results.get("https") else "Không"}</td>
-                        <td class="{"status-ok" if self.scan_results.get("https") else "status-fail"}">{"✓" if self.scan_results.get("https") else "✗"}</td>
-                    </tr>
-                    <tr>
-                        <td>HTTP Code</td>
-                        <td>{self.scan_results.get("http_code", "---")}</td>
-                        <td>{self._get_http_status(self.scan_results.get("http_code", 0))}</td>
-                    </tr>
-                    <tr>
-                        <td>Thời gian phản hồi</td>
-                        <td>{self.scan_results.get("response_time", 0)}ms</td>
-                        <td class="{"status-ok" if self.scan_results.get("response_time", 1000) < 1000 else "status-fail"}">{"✓ Tốt" if self.scan_results.get("response_time", 1000) < 1000 else "⚠ Chậm"}</td>
-                    </tr>
-                    <tr>
-                        <td>Trạng thái</td>
-                        <td>{"ONLINE" if self.scan_results.get("online") else "OFFLINE"}</td>
-                        <td class="{"status-ok" if self.scan_results.get("online") else "status-fail"}">{"✓" if self.scan_results.get("online") else "✗"}</td>
-                    </tr>
-                </table>
+        story: list[Any] = [
+            Paragraph("WEBAUDIT-KIT", small),
+            Paragraph("Security assessment report", h1),
+            Paragraph(f"Generated {e(s['generated_at'])}", small),
+            Spacer(1, 6 * mm),
+        ]
+        overview = Table(
+            [
+                ["Target", Paragraph(e(str(s["target"])), body)],
+                ["Security score", f"{s['score']}/100 ({s['rating']})"],
+                ["HTTP status", f"{s['http_status']} ({s['response_time_ms']} ms)"],
+                ["HTTPS", "Yes" if s["https"] else "No"],
+                ["Server", str(s["server"])],
+                ["Findings", ", ".join(f"{k}: {v}" for k, v in s["findings"].items())],
+            ],
+            colWidths=[40 * mm, 130 * mm],
+        )
+        overview.setStyle(
+            TableStyle(
+                [
+                    ("FONT", (0, 0), (0, -1), "Helvetica-Bold", 9),
+                    ("FONT", (1, 0), (1, -1), "Helvetica", 9),
+                    ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#e5e7eb")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]
+            )
+        )
+        story += [overview, Paragraph("Findings", h2)]
 
-                <h2>🛡️ SECURITY HEADERS</h2>
-                <table>
-                    <tr><th>Header</th><th>Giá trị</th><th>Trạng thái</th></tr>
-        """
+        rows: list[list[Any]] = [["Severity", "Issue", "Details"]]
+        for f in self.findings:
+            detail = e(f.description)
+            if f.recommendation:
+                detail += f"<br/><b>Fix:</b> {e(f.recommendation)}"
+            detail += f"<br/><font color='#6b7280'>{e(f.location)}</font>"
+            rows.append(
+                [
+                    Paragraph(
+                        f"<font color='{SEVERITY_COLORS[f.severity]}'><b>{f.severity.value}</b></font>",
+                        body,
+                    ),
+                    Paragraph(f"<b>{e(f.title)}</b>", body),
+                    Paragraph(detail, body),
+                ]
+            )
+        if len(rows) == 1:
+            rows.append(["-", "No findings", ""])
+        table = Table(rows, colWidths=[20 * mm, 50 * mm, 100 * mm], repeatRows=1)
+        table.setStyle(grid)
+        story.append(table)
 
-        headers = self.scan_results.get("headers", {})
-        important_headers = [
-            "Strict-Transport-Security",
-            "X-Frame-Options",
-            "X-Content-Type-Options",
-            "Content-Security-Policy",
+        story.append(Paragraph("Security headers", h2))
+        hrows: list[list[Any]] = [["Header", "Status", "Value"]]
+        for name, value in (self.scan_results.get("headers") or {}).items():
+            hrows.append(
+                [name, "Present" if value else "Missing", Paragraph(e(str(value or "")), body)]
+            )
+        htable = Table(hrows, colWidths=[55 * mm, 22 * mm, 93 * mm], repeatRows=1)
+        htable.setStyle(grid)
+        story += [
+            htable,
+            Spacer(1, 8 * mm),
+            Paragraph(
+                f"Generated by webaudit-kit {__version__}. Results are indicative; confirm findings "
+                "manually. Test only systems you are authorised to assess.",
+                small,
+            ),
         ]
 
-        for header in important_headers:
-            value = headers.get(header)
-            has_header = bool(value)
-            display_value = value or "Thiếu"
-            status_class = "status-ok" if has_header else "status-fail"
-            status_icon = "✓" if has_header else "✗"
-            html += f"<tr><td>{header}</td><td>{display_value}</td><td class='{status_class}'>{status_icon}</td></tr>"
-
-        html += """
-                </table>
-
-                <h2>⚠️ CẢNH BÁO BẢO MẬT</h2>
-                <div>
-        """
-
-        warnings = self.scan_results.get("warnings", [])
-        if warnings:
-            for warning in warnings:
-                html += f"<div class='warning'>• {warning}</div>"
-        else:
-            html += "<div class='success'>✓ Không phát hiện rủi ro nghiêm trọng.</div>"
-
-        html += """
-                </div>
-
-                <h2>💡 ĐỀ XUẤT CẢI THIỆN</h2>
-                <ul>
-        """
-
-        recommendations = self.scan_results.get("recommendations", [])
-        if recommendations:
-            for rec in recommendations:
-                html += f"<li>{rec}</li>"
-        else:
-            html += "<li>✓ Website của bạn có bảo mật tốt! Tiếp tục duy trì và cập nhật thường xuyên.</li>"
-
-        html += """
-                </ul>
-
-                <div class="footer">
-                    <p>Báo cáo được tạo bởi Security Scanner Pro • {}</p>
-                </div>
-            </div>
-        </body>
-        </html>
-        """.format(datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
-
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(html)
-        return True
-
-    def export_json(self, file_path):
-        """Xuất báo cáo JSON"""
-        with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(self.scan_results, f, indent=2, ensure_ascii=False)
-        return True
-
-    def export_text(self, file_path):
-        """Xuất báo cáo văn bản thuần"""
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write("=" * 60 + "\n")
-            f.write("BÁO CÁO BẢO MẬT WEBSITE\n")
-            f.write("=" * 60 + "\n\n")
-
-            f.write(f"Thời gian: {time.strftime('%H:%M:%S %d/%m/%Y')}\n")
-            f.write(f"URL: {self.scan_results.get('url', 'N/A')}\n")
-            f.write(f"Điểm bảo mật: {self.scan_results.get('score', 0)}/100\n")
-            f.write(f"Trạng thái: {'ONLINE' if self.scan_results.get('online') else 'OFFLINE'}\n\n")
-
-            f.write("-" * 60 + "\n")
-            f.write("TỔNG QUAN:\n")
-            f.write("-" * 60 + "\n")
-            f.write(f"HTTPS: {'Có' if self.scan_results.get('https') else 'Không'}\n")
-            f.write(f"HTTP Code: {self.scan_results.get('http_code', '---')}\n")
-            f.write(f"Thời gian phản hồi: {self.scan_results.get('response_time', 0)}ms\n\n")
-
-            f.write("SECURITY HEADERS:\n")
-            headers = self.scan_results.get("headers", {})
-            important_headers = [
-                "Strict-Transport-Security",
-                "X-Frame-Options",
-                "X-Content-Type-Options",
-                "Content-Security-Policy",
-            ]
-
-            for header in important_headers:
-                value = headers.get(header)
-                status = "[CÓ]" if value else "[THIẾU]"
-                f.write(f"  {header}: {value or 'Không có'} {status}\n")
-
-            f.write("\n")
-            f.write("-" * 60 + "\n")
-            f.write("CẢNH BÁO:\n")
-            f.write("-" * 60 + "\n")
-
-            warnings = self.scan_results.get("warnings", [])
-            if warnings:
-                for warning in warnings:
-                    f.write(f"• {warning}\n")
-            else:
-                f.write("Không có cảnh báo nghiêm trọng.\n")
-
-            f.write("\n")
-            f.write("-" * 60 + "\n")
-            f.write("ĐỀ XUẤT:\n")
-            f.write("-" * 60 + "\n")
-
-            recommendations = self.scan_results.get("recommendations", [])
-            if recommendations:
-                for rec in recommendations:
-                    f.write(f"• {rec}\n")
-            else:
-                f.write("Website có bảo mật tốt.\n")
-
-            f.write("\n" + "=" * 60 + "\n")
-            f.write(f"Báo cáo được tạo: {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}\n")
-            f.write("=" * 60 + "\n")
-
-        return True
-
-    # ===== HELPER METHODS =====
-
-    def _register_vietnamese_font(self):
-        """Đăng ký font tiếng Việt cho PDF"""
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-
-        try:
-            # Thử các font phổ biến trên Windows
-            font_paths = [
-                "C:/Windows/Fonts/arial.ttf",
-                "C:/Windows/Fonts/tahoma.ttf",
-                "C:/Windows/Fonts/times.ttf",
-                "C:/Windows/Fonts/segoeui.ttf",
-                "C:/Windows/Fonts/seguisym.ttf",  # Segoe UI Symbol (có icon)
-                "C:/Windows/Fonts/seguiemj.ttf",
-            ]
-
-            for font_path in font_paths:
-                if os.path.exists(font_path):
-                    font_name = os.path.basename(font_path).split(".")[0]
-                    pdfmetrics.registerFont(TTFont(font_name, font_path))
-                    return font_name
-        except Exception as exc:
-            log.debug("could not register a Unicode font: %s", exc)
-
-        return "Helvetica"  # Fallback
-
-    def _get_score_status(self, score):
-        """Xác định trạng thái dựa trên điểm"""
-        if score >= 90:
-            return "RẤT TỐT"
-        elif score >= 70:
-            return "KHÁ"
-        elif score >= 50:
-            return "TRUNG BÌNH"
-        elif score >= 30:
-            return "YẾU"
-        else:
-            return "RẤT YẾU"
-
-    def _get_http_status(self, code):
-        """Xác định trạng thái HTTP code"""
-        if 200 <= code < 300:
-            return "Thành công"
-        elif 300 <= code < 400:
-            return "Chuyển hướng"
-        elif 400 <= code < 500:
-            return "Lỗi client"
-        elif 500 <= code < 600:
-            return "Lỗi server"
-        else:
-            return "Không xác định"
+        SimpleDocTemplate(
+            file_path,
+            pagesize=A4,
+            leftMargin=18 * mm,
+            rightMargin=18 * mm,
+            topMargin=16 * mm,
+            bottomMargin=16 * mm,
+            title=f"Security report: {s['target']}",
+            author=f"webaudit-kit {__version__}",
+        ).build(story)

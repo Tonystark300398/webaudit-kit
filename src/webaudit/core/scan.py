@@ -114,41 +114,41 @@ def calculate_security_score(
 def generate_recommendations(
     https_ok: bool, headers: Headers, dirs: list[str], server: str | None
 ) -> list[str]:
-    """Return human-readable fixes, in Vietnamese, for what the checks found."""
+    """Return human-readable fixes for what the checks found."""
     recommendations: list[str] = []
     if not https_ok:
-        recommendations.append("🔸 Thiết lập HTTPS (SSL Certificate)")
+        recommendations.append("Serve the site over HTTPS with a valid TLS certificate.")
     for name, value in headers.items():
         if value:
             continue
         if name == "Strict-Transport-Security":
-            recommendations.append(f"🔸 Thêm header: {name} (bảo vệ chuyển hướng HTTPS)")
+            recommendations.append(f"Add the {name} header to enforce HTTPS.")
         elif name == "Content-Security-Policy":
-            recommendations.append(f"🔸 Thêm header: {name} (chống XSS)")
+            recommendations.append(f"Add a {name} header to mitigate XSS.")
         else:
-            recommendations.append(f"🔸 Thêm header: {name}")
+            recommendations.append(f"Add the {name} header.")
     if dirs:
-        recommendations.append("🔸 Tắt Directory Listing trong server config")
+        recommendations.append("Disable directory listing in the web server configuration.")
     if server and "/" in server:
-        recommendations.append("🔸 Ẩn server version trong cấu hình")
+        recommendations.append("Hide the server version in the Server header.")
     return recommendations
 
 
 def generate_warnings(
     https_ok: bool, headers: Headers, dirs: list[str], server: str | None
 ) -> list[str]:
-    """Return security warnings, in Vietnamese, for what the checks found."""
+    """Return security warnings for what the checks found."""
     warnings: list[str] = []
     if not https_ok:
-        warnings.append("❌ Không dùng HTTPS — Dữ liệu truyền đi không được mã hóa.")
+        warnings.append("HTTPS is not used: traffic is not encrypted.")
     warnings.extend(
-        f"❌ Thiếu Header bảo mật: {name}" for name, value in headers.items() if value is None
+        f"Missing security header: {name}" for name, value in headers.items() if value is None
     )
     if dirs:
-        warnings.append("⚠️ Directory Listing đang bật — Lộ cấu trúc thư mục và file nhạy cảm.")
+        warnings.append("Directory listing is enabled: file and folder names are exposed.")
     if _server_exposed(server):
-        warnings.append(f"⚠️ Lộ phiên bản máy chủ ({server}) — Dễ bị dò CVE đúng phiên bản.")
-    return warnings or ["🔐 Không phát hiện rủi ro nghiêm trọng."]
+        warnings.append(f"Server banner disclosed ({server}): helps attackers match known CVEs.")
+    return warnings or ["No significant risks detected."]
 
 
 def run_basic_scan(target: str) -> dict[str, Any]:
@@ -159,7 +159,7 @@ def run_basic_scan(target: str) -> dict[str, Any]:
     """
     url = normalize_url(target)
     if not url:
-        raise ScanError(f"Không thể truy cập website: {target}")
+        raise ScanError(f"Target is unreachable: {target}")
     log.info("basic scan of %s", url)
 
     status = check_status(url)

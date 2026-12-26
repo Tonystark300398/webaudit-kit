@@ -9,6 +9,22 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PyQt6.QtWidgets")
 
+SAMPLE = {
+    "url": "http://example.com/",
+    "http_code": 200,
+    "response_time": 42.0,
+    "https": False,
+    "headers": {
+        "Strict-Transport-Security": None,
+        "Content-Security-Policy": None,
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+    },
+    "directory_listing": ["http://example.com/uploads/"],
+    "server": "Apache/2.4.1",
+    "score": 35.0,
+}
+
 
 def _qt_can_start() -> bool:
     probe = "from PyQt6.QtWidgets import QApplication; QApplication([])"
@@ -24,32 +40,40 @@ def _qt_can_start() -> bool:
 
 
 def test_gui_modules_import():
-    from webaudit.gui import app, main_window, themes
+    from webaudit.gui import app, main_window, theme
 
     assert callable(app.main)
-    assert main_window.WebsiteScannerApp.__name__ == "WebsiteScannerApp"
-    assert callable(themes.get_security_theme)
+    assert main_window.WebsiteScannerApp is main_window.MainWindow
+    assert "QMainWindow" in theme.STYLESHEET
 
 
-def test_workers_wire_up():
+def test_scan_profiles_point_at_real_methods():
     from webaudit.core.advanced import AdvancedScanner
-    from webaudit.gui.workers import _ADVANCED_STEPS, AdvancedScanThread, BasicScanThread
+    from webaudit.gui.workers import PROFILES, ScanThread
 
-    assert BasicScanThread("example.com").url == "example.com"
-    assert AdvancedScanThread("https://example.com", "xss").scan_type == "xss"
-    for method, _message in _ADVANCED_STEPS.values():
-        assert callable(getattr(AdvancedScanner, method))
-    assert callable(AdvancedScanner.scan_all)
+    assert PROFILES[0][1] == ()
+    for _label, checks in PROFILES:
+        for method in checks:
+            assert method == "all" or callable(getattr(AdvancedScanner, method))
+    assert ScanThread("example.com", ("all",)).checks == ("all",)
 
 
 @pytest.mark.skipif(not _qt_can_start(), reason="Qt cannot start a QApplication here")
-def test_main_window_builds():
+def test_main_window_shows_a_result():
     from PyQt6.QtWidgets import QApplication
 
-    from webaudit.gui.main_window import WebsiteScannerApp
+    from webaudit.gui.main_window import MainWindow
+    from webaudit.gui.theme import STYLESHEET
 
     app = QApplication.instance() or QApplication([])
-    window = WebsiteScannerApp()
-    assert "SCANNER" in window.windowTitle().upper()
+    app.setStyleSheet(STYLESHEET)
+    window = MainWindow()
+    assert window.windowTitle().startswith("webaudit-kit")
+    window.show_result(SAMPLE)
+    assert window.table.rowCount() == len(window.findings) >= 4
+    assert window.findings[0].severity.value == "High"
+    window.sev_filter.setCurrentText("High")
+    hidden = sum(window.table.isRowHidden(r) for r in range(window.table.rowCount()))
+    assert hidden == window.table.rowCount() - 1
     window.close()
     app.processEvents()
