@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "webaudit-kit"
-description = "Basic website security auditing: library, CLI and PyQt5 desktop app."
+description = "Basic website security auditing: library, CLI and PyQt6 desktop app."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -27,7 +27,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
-gui = ["PyQt5>=5.15.9"]
+gui = ["PyQt6>=6.7"]
 pdf = ["reportlab>=4.0"]
 all = ["webaudit-kit[gui,pdf]"]
 dev = [
@@ -82,7 +82,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Legacy PyQt5 widgets still use star imports; replacing them is tracked separately.
+# Legacy PyQt widgets still use star imports; replacing them is tracked separately.
 "src/webaudit/gui/**" = ["F403", "F405", "SIM", "B", "C4", "UP", "RUF012", "E722"]
 "tests/**" = ["S101", "S106"]
 

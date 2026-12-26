@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QThread, pyqtSignal
 
 from webaudit.core.advanced import AdvancedScanner
 from webaudit.core.scan import ScanError, run_basic_scan

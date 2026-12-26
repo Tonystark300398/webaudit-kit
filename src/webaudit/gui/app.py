@@ -10,9 +10,9 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform == "win32":
         os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
     try:
-        from PyQt5.QtWidgets import QApplication
+        from PyQt6.QtWidgets import QApplication
     except ImportError:
-        print('PyQt5 is not installed. Run: pip install "webaudit-kit[gui]"', file=sys.stderr)
+        print('PyQt6 is not installed. Run: pip install "webaudit-kit[gui]"', file=sys.stderr)
         return 1
 
     from webaudit.gui.main_window import WebsiteScannerApp
@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setStyle("Fusion")
     window = WebsiteScannerApp()
     window.show()
-    return app.exec_()
+    return app.exec()
 
 
 if __name__ == "__main__":

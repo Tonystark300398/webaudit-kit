@@ -1,6 +1,6 @@
 # webaudit-kit
 
-Basic website security auditing for sites **you own or are authorised to test**: availability, HTTPS, security headers, exposed directory listings, server banner disclosure, and light, non-destructive checks for common web issues. Use it as a Python library, a command-line tool, or a PyQt5 desktop app. Reports export to PDF, HTML, JSON or TXT.
+Basic website security auditing for sites **you own or are authorised to test**: availability, HTTPS, security headers, exposed directory listings, server banner disclosure, and light, non-destructive checks for common web issues. Use it as a Python library, a command-line tool, or a PyQt6 desktop app. Reports export to PDF, HTML, JSON or TXT.
 
 > **Authorised use only.** The advanced checks send crafted requests (for example harmless XSS and open-redirect probes). Scanning systems without permission may be illegal. See [SECURITY.md](SECURITY.md).
 
@@ -17,7 +17,7 @@ pip install "webaudit-kit[all] @ git+https://github.com/Tonystark300398/webaudit
 | Extra | Adds |
 |---|---|
 | *(none)* | library and `webaudit` CLI (`requests`, `beautifulsoup4`) |
-| `[gui]` | desktop app (`PyQt5`) |
+| `[gui]` | desktop app (`PyQt6`) |
 | `[pdf]` | PDF reports (`reportlab`) |
 | `[all]` | both |
 
@@ -92,7 +92,7 @@ src/webaudit/
 │  └─ advanced.py       # AdvancedScanner
 ├─ reporting/
 │  └─ exporter.py       # PDF / HTML / JSON / TXT, raises ExportError
-└─ gui/                 # optional PyQt5 app
+└─ gui/                 # optional PyQt6 app
    ├─ app.py            # `webaudit-gui` entry point
    ├─ workers.py        # QThreads that call webaudit.core
    ├─ main_window.py
