@@ -1,6 +1,6 @@
-from PyQt5.QtCore import *
-from PyQt5.QtGui import *
-from PyQt5.QtWidgets import *
+from PyQt6.QtCore import *
+from PyQt6.QtGui import *
+from PyQt6.QtWidgets import *
 
 
 class AdvancedScanPanel(QGroupBox):
@@ -56,7 +56,7 @@ class AdvancedScanPanel(QGroupBox):
 
         # Progress indicator
         self.progress_label = QLabel("Nhập URL để bắt đầu quét")
-        self.progress_label.setAlignment(Qt.AlignCenter)
+        self.progress_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.progress_label.setStyleSheet("font-size: 10px; color: #94a3b8; margin-top: 5px;")
         layout.addWidget(self.progress_label)
 
@@ -68,7 +68,7 @@ class AdvancedScanPanel(QGroupBox):
         button = QPushButton(text)
         button.setObjectName("simpleScanBtn")
         button.setMinimumHeight(40)
-        button.setCursor(Qt.PointingHandCursor)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         # Style đơn giản
         button.setStyleSheet(f"""

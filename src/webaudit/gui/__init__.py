@@ -1,1 +1,1 @@
-"""PyQt5 desktop interface. Install with ``pip install "webaudit-kit[gui]"``."""
+"""PyQt6 desktop interface. Install with ``pip install "webaudit-kit[gui]"``."""

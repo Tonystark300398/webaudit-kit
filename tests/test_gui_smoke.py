@@ -1,4 +1,4 @@
-"""Smoke tests for the GUI layer. Skipped when PyQt5 is not installed."""
+"""Smoke tests for the GUI layer. Skipped when PyQt6 is not installed."""
 
 import os
 import subprocess
@@ -7,11 +7,11 @@ import sys
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-pytest.importorskip("PyQt5.QtWidgets")
+pytest.importorskip("PyQt6.QtWidgets")
 
 
 def _qt_can_start() -> bool:
-    probe = "from PyQt5.QtWidgets import QApplication; QApplication([])"
+    probe = "from PyQt6.QtWidgets import QApplication; QApplication([])"
     try:
         return (
             subprocess.run(  # noqa: S603  (runs this interpreter)
@@ -44,7 +44,7 @@ def test_workers_wire_up():
 
 @pytest.mark.skipif(not _qt_can_start(), reason="Qt cannot start a QApplication here")
 def test_main_window_builds():
-    from PyQt5.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
 
     from webaudit.gui.main_window import WebsiteScannerApp
 

@@ -1,7 +1,7 @@
 # gui/components.py
-from PyQt5.QtCore import *
-from PyQt5.QtGui import *
-from PyQt5.QtWidgets import *
+from PyQt6.QtCore import *
+from PyQt6.QtGui import *
+from PyQt6.QtWidgets import *
 
 
 class MetricCard(QFrame):
@@ -56,14 +56,14 @@ class MetricCard(QFrame):
         # Title label
         title_label = QLabel(f"{icon} {self.title}")
         title_label.setObjectName("title")
-        title_label.setAlignment(Qt.AlignCenter)
+        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title_label.setWordWrap(True)
         title_label.setMaximumHeight(16)
 
         # Value label
         self.value_label = QLabel(self.value)
         self.value_label.setObjectName("value")
-        self.value_label.setAlignment(Qt.AlignCenter)
+        self.value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         layout.addWidget(title_label)
         layout.addWidget(self.value_label)
@@ -125,9 +125,9 @@ class HeaderTable(QTableWidget):
     def init_ui(self):
         self.setColumnCount(3)
         self.setHorizontalHeaderLabels(["Header", "Giá trị", "Trạng thái"])
-        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.verticalHeader().setDefaultSectionSize(30)
         self.setMaximumHeight(200)
 
@@ -145,7 +145,7 @@ class HeaderTable(QTableWidget):
 
             # Status with icon
             status_item = QTableWidgetItem()
-            status_item.setTextAlignment(Qt.AlignCenter)
+            status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
             if value:
                 status_item.setText("✅")

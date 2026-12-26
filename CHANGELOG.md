@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-26
+
+### Fixed
+- The desktop app crashed on start on recent Windows 11 builds (access violation in VCRUNTIME140 while Qt 5.15.2 initialised its GUI module, surfacing as "Could not find the Qt platform plugin windows"). The GUI now uses **PyQt6**; the `[gui]` extra installs `PyQt6>=6.7`.
+
 ## [2.0.0] - 2026-12-26
 
 ### Changed

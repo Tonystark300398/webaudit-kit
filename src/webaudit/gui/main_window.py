@@ -4,9 +4,9 @@ import os
 import subprocess
 import sys
 
-from PyQt5.QtCore import *
-from PyQt5.QtGui import *
-from PyQt5.QtWidgets import *
+from PyQt6.QtCore import *
+from PyQt6.QtGui import *
+from PyQt6.QtWidgets import *
 
 from webaudit.gui.components.advanced_panel import AdvancedScanPanel
 from webaudit.gui.components.widgets import (
@@ -32,7 +32,7 @@ class WebsiteScannerApp(QMainWindow):
         font = QFont()
         font.setFamily("Segoe UI")
         font.setPointSize(9)
-        font.setWeight(QFont.Normal)
+        font.setWeight(QFont.Weight.Normal)
         QApplication.setFont(font)
 
         # ===== CẤU HÌNH CỬA SỔ =====
@@ -47,7 +47,7 @@ class WebsiteScannerApp(QMainWindow):
 
         # ===== HEADER =====
         header = QLabel("🔐 CYBER SECURITY SCANNER PRO")
-        header.setAlignment(Qt.AlignCenter)
+        header.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.setObjectName("header")
         header.setStyleSheet("""
             font-size: 24px;
@@ -193,7 +193,7 @@ class WebsiteScannerApp(QMainWindow):
         status_group.setMaximumHeight(150)
         status_layout = QFormLayout()
         status_layout.setVerticalSpacing(8)
-        status_layout.setLabelAlignment(Qt.AlignRight)
+        status_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
         self.url_label = QLabel("Chưa có dữ liệu")
         self.url_label.setWordWrap(True)
@@ -214,7 +214,7 @@ class WebsiteScannerApp(QMainWindow):
         self.status_explanation.setStyleSheet(label_style)
 
         for i in range(status_layout.rowCount()):
-            item = status_layout.itemAt(i, QFormLayout.LabelRole)
+            item = status_layout.itemAt(i, QFormLayout.ItemRole.LabelRole)
             if item and item.widget():
                 item.widget().setStyleSheet("color: #4fc3f7; font-weight: 600; font-size: 12px;")
 
@@ -283,12 +283,12 @@ class WebsiteScannerApp(QMainWindow):
 
         # Score details
         self.score_details_label = QLabel("Điểm: 0/100 (0%)")
-        self.score_details_label.setAlignment(Qt.AlignCenter)
+        self.score_details_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         score_layout.addWidget(self.score_details_label)
 
         # Benchmark
         self.benchmark_label = QLabel("Mức độ: Chưa có dữ liệu")
-        self.benchmark_label.setAlignment(Qt.AlignCenter)
+        self.benchmark_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         score_layout.addWidget(self.benchmark_label)
 
         score_group.setLayout(score_layout)
@@ -388,9 +388,9 @@ class WebsiteScannerApp(QMainWindow):
         """
 
         msg_box.setText(html_content)
-        msg_box.setTextFormat(Qt.RichText)
-        msg_box.setIcon(QMessageBox.NoIcon)
-        msg_box.setStandardButtons(QMessageBox.Ok)
+        msg_box.setTextFormat(Qt.TextFormat.RichText)
+        msg_box.setIcon(QMessageBox.Icon.NoIcon)
+        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
 
         msg_box.setStyleSheet("""
             QMessageBox {
@@ -409,7 +409,7 @@ class WebsiteScannerApp(QMainWindow):
             }
         """)
 
-        msg_box.exec_()
+        msg_box.exec()
 
         self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
 
@@ -481,13 +481,13 @@ class WebsiteScannerApp(QMainWindow):
         </html>
         """
         msg_box.setText(html_content)
-        msg_box.setTextFormat(Qt.RichText)  # Cho phép hiển thị HTML
+        msg_box.setTextFormat(Qt.TextFormat.RichText)  # Cho phép hiển thị HTML
 
         # Đặt icon thành NoIcon để không hiển thị icon mặc định
-        msg_box.setIcon(QMessageBox.NoIcon)
+        msg_box.setIcon(QMessageBox.Icon.NoIcon)
 
         # Chỉ có nút OK
-        msg_box.setStandardButtons(QMessageBox.Ok)
+        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
         # Style cho QMessageBox
         msg_box.setStyleSheet("""
             QMessageBox {
@@ -511,7 +511,7 @@ class WebsiteScannerApp(QMainWindow):
             }
         """)
         # Hiển thị message box
-        msg_box.exec_()
+        msg_box.exec()
 
     def on_basic_scan_error(self, error_msg, scan_type):
         """Xử lý lỗi khi quét nâng cao - PHƯƠNG THỨC CÒN THIẾU"""
@@ -691,9 +691,9 @@ class WebsiteScannerApp(QMainWindow):
         </html>
         """
         msg_box.setText(html_content)
-        msg_box.setTextFormat(Qt.RichText)
-        msg_box.setIcon(QMessageBox.NoIcon)
-        msg_box.setStandardButtons(QMessageBox.Ok)
+        msg_box.setTextFormat(Qt.TextFormat.RichText)
+        msg_box.setIcon(QMessageBox.Icon.NoIcon)
+        msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
 
         msg_box.setStyleSheet("""
         QMessageBox {
@@ -712,7 +712,7 @@ class WebsiteScannerApp(QMainWindow):
             background-color: #1976D2;
         }
     """)
-        msg_box.exec_()
+        msg_box.exec()
         # Cập nhật Advanced Panel với URL
         if hasattr(self, "advanced_panel"):
             self.advanced_panel.set_current_url(results.get("url", ""))
@@ -986,15 +986,15 @@ class WebsiteScannerApp(QMainWindow):
 
         msg_box = QMessageBox(self)
         msg_box.setWindowTitle("Xuất báo cáo")
-        msg_box.setIcon(QMessageBox.Information)
+        msg_box.setIcon(QMessageBox.Icon.Information)
         msg_box.setText(
             f"Đã xuất báo cáo {file_type.upper()} thành công.\n\n"
             f"Tệp: {os.path.basename(file_path)}\n"
             f"Kích thước: {os.path.getsize(file_path):,} bytes"
         )
-        open_button = msg_box.addButton("Mở thư mục", QMessageBox.ActionRole)
-        msg_box.addButton(QMessageBox.Ok)
-        msg_box.exec_()
+        open_button = msg_box.addButton("Mở thư mục", QMessageBox.ButtonRole.ActionRole)
+        msg_box.addButton(QMessageBox.StandardButton.Ok)
+        msg_box.exec()
         if msg_box.clickedButton() is open_button:
             folder = os.path.dirname(os.path.abspath(file_path))
             if sys.platform == "win32":
@@ -1080,6 +1080,6 @@ class WebsiteScannerApp(QMainWindow):
             "<h2>Website Security Scanner Pro</h2>"
             "<p>Phiên bản: 1.0.0</p>"
             "<p>Công cụ quét bảo mật website chuyên nghiệp</p>"
-            "<p>Phát triển với PyQt5</p>"
+            "<p>Phát triển với PyQt6</p>"
             "<p>© 2025 - Website Security Scanner</p>",
         )
