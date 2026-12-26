@@ -1,305 +1,19 @@
-# Trong src/gui/main_window.py
 import sys
 import os
-os.environ['QT_QPA_FONTDIR'] = 'C:/Windows/Fonts'
-# BẠN THIẾU các imports sau:
-from PyQt5.QtWidgets import *  
-from PyQt5.QtCore import *       
+if sys.platform == 'win32':
+    os.environ.setdefault('QT_QPA_FONTDIR', 'C:/Windows/Fonts')
+from PyQt5.QtWidgets import *
+from PyQt5.QtCore import *
 from PyQt5.QtGui import *
 import time
-import requests
 import subprocess
-import json
 
-# Fix path
-current_dir = os.path.dirname(os.path.abspath(__file__))
-src_dir = os.path.dirname(current_dir)
-if src_dir not in sys.path:
-    sys.path.insert(0, src_dir)
+from .components.widgets import MetricCard, SecurityCheckList, HeaderTable, ScanProgressBar, SecurityScoreProgress, InputPanel
+from .components.advanced_panel import AdvancedScanPanel
+from ..controllers import BasicScanThread, AdvancedScanThread, ADVANCED_SCAN_AVAILABLE
+from ..utils.report_generator import ReportExporter
 
-# Import từ cùng package GUI
-from gui.components.widgets import  MetricCard, SecurityCheckList, HeaderTable,ScanProgressBar, SecurityScoreProgress, InputPanel
-from gui.components.advanced_panel import AdvancedScanPanel
-from core.basic_scanner_func2 import check_headers,check_directory_listing,check_https,check_server_version
-from core.status_checker_func1 import check_status
-from controllers import Basic_scan_controller
-# Import BasicSecurityScanner
-try:
-    from core.common_scanner_func3 import CommonScanner
-    BASIC_CHECK_AVAILABLE = True
-except ImportError as e:
-    print(f"Warning: Cannot import BasicSecurityScanner: {e}")
-    BASIC_CHECK_AVAILABLE = False
-class ScanThread(QThread):
-    """Thread để thực hiện quét website mà không block GUI"""
-    scan_complete = pyqtSignal(dict)
-    scan_error = pyqtSignal(str)
-    
-    def __init__(self, url):
-        super().__init__()
-        self.url = url
-    
-    def run(self):
-        try:
-            # ===== NORMALIZE URL =====
-            normalized_url = self.normalize_url(self.url)
-            if not normalized_url:
-                self.scan_error.emit("Không thể truy cập website!")
-                return
-            
-            # ===== CHECK STATUS =====
-            status_result = check_status(normalized_url)
-            
-            # ===== CHECK SECURITY =====
-            https_check = check_https(normalized_url)
-            headers = check_headers(normalized_url)
-            dirs = check_directory_listing(normalized_url)
-            server = check_server_version(normalized_url)
-            
-            # ===== CALCULATE SCORE =====
-            score, total_pts, achieved_pts = self.calculate_security_score(
-                https_check, headers, dirs, server
-            )
-            
-            # ===== GENERATE RECOMMENDATIONS =====
-            recommendations = self.generate_recommendations(
-                https_check, headers, dirs, server
-            )
-            
-            # ===== GENERATE WARNINGS =====
-            warnings = self.generate_warnings(
-                https_check, headers, dirs, server
-            )
-            
-            # ===== SECURITY CHECKS =====
-            security_checks = {
-                'https': https_check,
-                'hsts': bool(headers.get('Strict-Transport-Security') if headers else False),
-                'xframe': bool(headers.get('X-Frame-Options') if headers else False),
-                'xcontent': bool(headers.get('X-Content-Type-Options') if headers else False),
-                'csp': bool(headers.get('Content-Security-Policy') if headers else False),
-                'directory': not bool(dirs),
-                'server': not bool(server)
-            }
-            
-            # ===== PREPARE RESULTS =====
-            results = {
-                'url': normalized_url,
-                'online': status_result.get('online', False),
-                'http_code': status_result.get('http_code', 0),
-                'response_time': status_result.get('response_time_ms', 0),
-                'https': https_check,
-                'headers': headers or {},
-                'directory_listing': dirs or [],
-                'server': server,
-                'score': score,
-                'total_points': total_pts,
-                'achieved_points': achieved_pts,
-                'security_checks': security_checks,
-                'recommendations': recommendations,
-                'warnings': warnings,
-                'timestamp': time.strftime('%H:%M:%S %d/%m/%Y')
-            }
-            
-            self.scan_complete.emit(results)
-            
-        except Exception as e:
-            self.scan_error.emit(f"Lỗi: {str(e)}")
-    
-    def normalize_url(self, domain):
-        """Phiên bản đơn giản - ưu tiên URL có thể truy cập được"""
-        domain = domain.strip().lower()
-        
-        # Xử lý các định dạng đầu vào
-        tests = []
-        
-        if domain.startswith(("http://", "https://")):
-            tests.append(domain)  # Giữ nguyên
-            # Thêm / nếu cần
-            if not domain.endswith("/"):
-                tests.append(domain + "/")
-        else:
-            # Thử cả với và không có www
-            variations = [domain]
-            if not domain.startswith("www."):
-                variations.append("www." + domain)
-            
-            for var in variations:
-                tests.append(f"http://{var}")
-                tests.append(f"http://{var}/")
-                tests.append(f"https://{var}")
-                tests.append(f"https://{var}/")
-        
-        # Thử từng URL
-        for test_url in tests:
-            try:
-                response = requests.get(
-                    test_url,
-                    timeout=8,
-                    allow_redirects=True,
-                    headers={
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                    }
-                )
-                return response.url
-            except requests.exceptions.SSLError:
-                # SSL error -> thử chuyển sang HTTP
-                if test_url.startswith("https://"):
-                    http_url = test_url.replace("https://", "http://", 1)
-                    try:
-                        response = requests.get(http_url, timeout=8, allow_redirects=True)
-                        return response.url
-                    except:
-                        continue
-            except (requests.RequestException, ConnectionError):
-                continue
-        
-        return None
-    
-    def calculate_security_score(self, https_check, headers, dirs, server):
-        """Tính điểm bảo mật từ 0-100%"""
-        total_points = 0
-        achieved_points = 0
-        
-        # 1. HTTPS (30 điểm)
-        total_points += 30
-        if https_check:
-            achieved_points += 30
-        
-        # 2. Security Headers (40 điểm - 10 điểm/header)
-        total_points += 40
-        header_points = 0
-        if headers:
-            important_headers = ["Strict-Transport-Security", "X-Frame-Options", 
-                               "X-Content-Type-Options", "Content-Security-Policy"]
-            
-            for header in important_headers:
-                if headers.get(header):
-                    header_points += 10
-        
-        achieved_points += header_points
-        
-        # 3. No Directory Listing (15 điểm)
-        total_points += 15
-        if not dirs:
-            achieved_points += 15
-        
-        # 4. Server Version Hidden (15 điểm)
-        total_points += 15
-        if not server or server == "" or server.lower() in ["none", "undefined", "unknown"]:
-            achieved_points += 15
-        else:
-            if '/' in server:
-                achieved_points += 5
-            else:
-                achieved_points += 10
-        
-        # Tính tỉ lệ %
-        if total_points > 0:
-            score_percent = round((achieved_points / total_points) * 100, 1)
-        else:
-            score_percent = 0
-        
-        return score_percent, total_points, achieved_points
-    
-    def generate_recommendations(self, https_check, headers, dirs, server):
-        """Tạo danh sách đề xuất cải thiện"""
-        recommendations = []
-        
-        if not https_check:
-            recommendations.append("🔸 Thiết lập HTTPS (SSL Certificate)")
-        
-        if headers:
-            missing = [h for h, v in headers.items() if not v]
-            for header in missing:
-                if header == "Strict-Transport-Security":
-                    recommendations.append(f"🔸 Thêm header: {header} (bảo vệ chuyển hướng HTTPS)")
-                elif header == "Content-Security-Policy":
-                    recommendations.append(f"🔸 Thêm header: {header} (chống XSS)")
-                else:
-                    recommendations.append(f"🔸 Thêm header: {header}")
-        
-        if dirs:
-            recommendations.append("🔸 Tắt Directory Listing trong server config")
-        
-        if server and '/' in server:
-            recommendations.append("🔸 Ẩn server version trong cấu hình")
-        
-        return recommendations
-    
-    def generate_warnings(self, https_check, headers, dirs, server):
-        """Tạo cảnh báo bảo mật"""
-        warnings = []
-        
-        if not https_check:
-            warnings.append("❌ Không dùng HTTPS — Dữ liệu truyền đi không được mã hóa.")
-        
-        if headers:
-            for key, value in headers.items():
-                if value is None:
-                    warnings.append(f"❌ Thiếu Header bảo mật: {key}")
-        
-        if dirs:
-            warnings.append("⚠️ Directory Listing đang bật — Lộ cấu trúc thư mục và file nhạy cảm.")
-        
-        if server:
-            warnings.append(f"⚠️ Lộ phiên bản máy chủ ({server}) — Dễ bị dò CVE đúng phiên bản.")
-        
-        if not warnings:
-            return ["🔐 Không phát hiện rủi ro nghiêm trọng."]
-        
-        return warnings
 
-class BasicScanThread(QThread):
-    """Thread để thực hiện quét nâng cao từ basic_check.py"""
-    scan_complete = pyqtSignal(dict, str)  # results, scan_type
-    scan_error = pyqtSignal(str, str)  # error, scan_type
-    scan_progress = pyqtSignal(str, str)  # message, scan_type
-    
-    def __init__(self, url, scan_type="all"):
-        super().__init__()
-        self.url = url
-        self.scan_type = scan_type
-        self.scanner = None
-    
-    def run(self):
-        try:
-            if not BASIC_CHECK_AVAILABLE:
-                self.scan_error.emit("Module basic_check chưa được cài đặt!", self.scan_type)
-                return
-            
-            self.scan_progress.emit(f"Đang khởi tạo scanner...", self.scan_type)
-            
-            # Tạo scanner
-            self.scanner = Basic_scan_controller(self.url)
-            
-            if self.scan_type == "all":
-                self.scan_progress.emit("Đang quét tất cả tính năng...", self.scan_type)
-                results = self.scanner.scan_all()
-            elif self.scan_type == "common_vulns":
-                self.scan_progress.emit("Đang quét lỗi phổ biến...", self.scan_type)
-                self.scanner.common_vulnerabilities_scan()
-                results = self.scanner.results
-            elif self.scan_type == "xss":
-                self.scan_progress.emit("Đang quét XSS cơ bản...", self.scan_type)
-                self.scanner.basic_xss_scan()
-                results = self.scanner.results
-            elif self.scan_type == "open_redirect":
-                self.scan_progress.emit("Đang quét Open Redirect...", self.scan_type)
-                self.scanner.open_redirect_scan()
-                results = self.scanner.results
-            elif self.scan_type == "directory":
-                self.scan_progress.emit("Đang quét Directory Listing...", self.scan_type)
-                self.scanner.directory_listing_scan()
-                results = self.scanner.results
-            else:
-                self.scan_error.emit(f"Loại quét không hợp lệ: {self.scan_type}", self.scan_type)
-                return
-            
-            self.scan_complete.emit(results, self.scan_type)
-            
-        except Exception as e:
-            self.scan_error.emit(f"Lỗi khi quét: {str(e)}", self.scan_type)
 class WebsiteScannerApp(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -707,7 +421,7 @@ class WebsiteScannerApp(QMainWindow):
             self.advanced_panel.set_scan_progress(scan_type, True)
         
         # Tạo thread
-        self.basic_scan_thread = BasicScanThread(url, scan_type)
+        self.basic_scan_thread = AdvancedScanThread(url, scan_type)
         self.basic_scan_thread.scan_complete.connect(self.on_basic_scan_complete)
         self.basic_scan_thread.scan_error.connect(self.on_basic_scan_error)
         self.basic_scan_thread.scan_progress.connect(self.on_basic_scan_progress)
@@ -906,7 +620,7 @@ class WebsiteScannerApp(QMainWindow):
         self.scan_animation.start()
     
         # Run scan in thread
-        self.scan_thread = ScanThread(url)
+        self.scan_thread = BasicScanThread(url)
         self.scan_thread.scan_complete.connect(self.on_scan_complete)
         self.scan_thread.scan_error.connect(self.on_scan_error)
         self.scan_thread.start()
@@ -1258,7 +972,7 @@ class WebsiteScannerApp(QMainWindow):
                     file_type = 'txt'
                 
                 # Tạo ReportExporter và xuất file
-                exporter = (self.scan_results, self)
+                exporter = ReportExporter(self.scan_results, self)
                 success = exporter.export_report(file_path, file_type)
                 
                 if success:
@@ -1311,7 +1025,7 @@ class WebsiteScannerApp(QMainWindow):
         layout.setSpacing(10)
     
         # ===== THÔNG BÁO NẾU BASIC_CHECK KHÔNG CÓ SẴN =====
-        if not BASIC_CHECK_AVAILABLE:
+        if not ADVANCED_SCAN_AVAILABLE:
             warning_label = QLabel(
                 "⚠️ Module basic_check chưa sẵn sàng!\n"
                 "Vui lòng cài đặt dependencies:\n"

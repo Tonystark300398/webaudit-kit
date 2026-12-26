@@ -1,24 +1,8 @@
-"""
-Main package exports for Website Scanner
-"""
-# Import từ các sub-packages
-from .gui import WebsiteScannerApp
-from .controllers import Basic_scan_controller
-from .core.status_checker_func1 import check_status
-from .core.basic_scanner_func2 import (
-    check_https,
-    check_headers,
-    check_directory_listing,
-    check_server_version
-)
+"""Website Scanner package.
 
-__version__ = "1.0.0"
-__all__ = [
-    'WebsiteScannerApp',
-    'Basic_scan_controller',
-    'check_status',
-    'check_https',
-    'check_headers',
-    'check_directory_listing',
-    'check_server_version'
-]
+Subpackages: core (scanning logic, no GUI), controllers (Qt threads),
+gui (PyQt5 window), utils (report export). Import the GUI explicitly with
+`from src.gui import WebsiteScannerApp` so `src.core` works without PyQt5.
+"""
+
+__version__ = "1.1.0"

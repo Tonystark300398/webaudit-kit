@@ -1,26 +1,16 @@
-import sys
-import os
+"""Background thread for the advanced scans (common vulns, XSS, open redirect, directories)."""
 from PyQt5.QtCore import pyqtSignal, QThread
 
-# Tính đường dẫn tuyệt đối đến src/
-current_file = os.path.abspath(__file__)  # controllers/Basic_scan_controller.py
-controllers_dir = os.path.dirname(current_file)  # controllers/
-src_dir = os.path.dirname(controllers_dir)      # src/
-
-# Thêm src/ vào sys.path
-if src_dir not in sys.path:
-    sys.path.insert(0, src_dir)
-
-from PyQt5.QtCore import QThread, pyqtSignal
-
 try:
-    from core.common_scanner_func3 import CommonScanner
-    BASIC_CHECK_AVAILABLE = True
-except ImportError as e:
-    print(f"Warning: Cannot import CommonScanner: {e}")
-    BASIC_CHECK_AVAILABLE = False
-class CommonScanThread(QThread):
-    """Thread để thực hiện quét nâng cao từ common_scanner_func3.py"""
+    from ..core.common_scanner import CommonScanner
+    ADVANCED_SCAN_AVAILABLE = True
+except ImportError as e:  # beautifulsoup4 missing
+    print(f"Warning: advanced scanner unavailable: {e}")
+    ADVANCED_SCAN_AVAILABLE = False
+
+
+class AdvancedScanThread(QThread):
+    """Runs CommonScanner in a background thread so the GUI stays responsive."""
     scan_complete = pyqtSignal(dict, str)  # results, scan_type
     scan_error = pyqtSignal(str, str)  # error, scan_type
     scan_progress = pyqtSignal(str, str)  # message, scan_type
@@ -33,14 +23,14 @@ class CommonScanThread(QThread):
     
     def run(self):
         try:
-            if not BASIC_CHECK_AVAILABLE:
-                self.scan_error.emit("Module basic_check chưa được cài đặt!", self.scan_type)
+            if not ADVANCED_SCAN_AVAILABLE:
+                self.scan_error.emit("Thiếu thư viện beautifulsoup4 cho quét nâng cao!", self.scan_type)
                 return
             
             self.scan_progress.emit(f"Đang khởi tạo scanner...", self.scan_type)
             
             # Tạo scanner
-            self.scanner = BasicSecurityScanner(self.url)
+            self.scanner = CommonScanner(self.url)
             
             if self.scan_type == "all":
                 self.scan_progress.emit("Đang quét tất cả tính năng...", self.scan_type)
