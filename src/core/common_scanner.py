@@ -1,4 +1,3 @@
-# basic_check.py
 """
 Module thực hiện các kiểm tra các lỗi phổ biến cho website
 """

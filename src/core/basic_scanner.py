@@ -1,4 +1,4 @@
-# Security_checker/security.py
+"""Basic security checks: HTTPS, security headers, directory listing, server banner."""
 import requests
 from urllib.parse import urljoin
 from urllib.parse import urlparse
