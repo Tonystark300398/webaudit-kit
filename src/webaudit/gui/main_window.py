@@ -1,17 +1,24 @@
-import sys
+"""Main window of the desktop app."""
+
 import os
-if sys.platform == 'win32':
-    os.environ.setdefault('QT_QPA_FONTDIR', 'C:/Windows/Fonts')
-from PyQt5.QtWidgets import *
+import subprocess
+import sys
+
 from PyQt5.QtCore import *
 from PyQt5.QtGui import *
-import time
-import subprocess
+from PyQt5.QtWidgets import *
 
-from .components.widgets import MetricCard, SecurityCheckList, HeaderTable, ScanProgressBar, SecurityScoreProgress, InputPanel
-from .components.advanced_panel import AdvancedScanPanel
-from ..controllers import BasicScanThread, AdvancedScanThread, ADVANCED_SCAN_AVAILABLE
-from ..utils.report_generator import ReportExporter
+from webaudit.gui.components.advanced_panel import AdvancedScanPanel
+from webaudit.gui.components.widgets import (
+    HeaderTable,
+    InputPanel,
+    MetricCard,
+    ScanProgressBar,
+    SecurityCheckList,
+    SecurityScoreProgress,
+)
+from webaudit.gui.workers import AdvancedScanThread, BasicScanThread
+from webaudit.reporting.exporter import ExportError, ReportExporter
 
 
 class WebsiteScannerApp(QMainWindow):
@@ -19,7 +26,7 @@ class WebsiteScannerApp(QMainWindow):
         super().__init__()
         self.scan_results = {}
         self.initUI()
-        
+
     def initUI(self):
         # ===== CẤU HÌNH FONT =====
         font = QFont()
@@ -27,17 +34,17 @@ class WebsiteScannerApp(QMainWindow):
         font.setPointSize(9)
         font.setWeight(QFont.Normal)
         QApplication.setFont(font)
-        
+
         # ===== CẤU HÌNH CỬA SỔ =====
         self.setWindowTitle("🛡️ SECURITY SCANNER PRO v1.0 | Website Vulnerability Assessment")
         self.setGeometry(100, 100, 1000, 700)
         # self.setStyleSheet(get_security_theme())
-        
+
         # ===== WIDGET TRUNG TÂM =====
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
         main_layout = QVBoxLayout(central_widget)
-        
+
         # ===== HEADER =====
         header = QLabel("🔐 CYBER SECURITY SCANNER PRO")
         header.setAlignment(Qt.AlignCenter)
@@ -55,15 +62,15 @@ class WebsiteScannerApp(QMainWindow):
             margin-bottom: 10px;
         """)
         main_layout.addWidget(header)
-        
+
         # ===== INPUT PANEL =====
         self.input_panel = InputPanel(self.start_scan, self.clear_results)
         main_layout.addWidget(self.input_panel)
-        
+
         # ===== PROGRESS BAR =====
         self.progress_bar = ScanProgressBar()
         main_layout.addWidget(self.progress_bar)
-        
+
         # ===== TAB WIDGET =====
         self.tab_widget = QTabWidget()
         self.tab_widget.setObjectName("tabWidget")
@@ -110,7 +117,7 @@ class WebsiteScannerApp(QMainWindow):
                 background-color: #283593;
                 color: #e3f2fd;
             }
-            
+
             /* Disabled Tab */
             QTabBar#customTabBar::tab:disabled {
                 background-color: #546e7a;
@@ -122,15 +129,15 @@ class WebsiteScannerApp(QMainWindow):
         # Tab 1: Tổng quan
         self.overview_tab = self.create_overview_tab()
         self.tab_widget.addTab(self.overview_tab, "📊 Tổng quan")
-        
+
         # Tab 2: Bảo mật
         self.security_tab = self.create_security_tab()
         self.tab_widget.addTab(self.security_tab, "🛡️ Bảo mật")
-        
+
         # Tab 3: So sánh
         self.comparison_tab = self.create_comparison_tab()
         self.tab_widget.addTab(self.comparison_tab, "📈 So sánh")
-        
+
         # Tab 4: Chi tiết
         self.details_tab = self.create_details_tab()
         self.tab_widget.addTab(self.details_tab, "🔍 Chi tiết")
@@ -138,9 +145,9 @@ class WebsiteScannerApp(QMainWindow):
         # Tab 5: Basic Checks (Quét nâng cao)
         self.basic_checks_tab = self.create_basic_checks_tab()
         self.tab_widget.addTab(self.basic_checks_tab, "🛠️ Basic Checks")
-        
+
         main_layout.addWidget(self.tab_widget)
-        
+
         # ===== STATUS BAR =====
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
@@ -151,43 +158,43 @@ class WebsiteScannerApp(QMainWindow):
                 font-weight: 400;
             }
         """)
-        
+
         # ===== MENU BAR =====
         self.setup_menu()
-    
+
     def create_overview_tab(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        
+
         # ===== METRICS GRID =====
         metrics_grid = QGridLayout()
         metrics_grid.setSpacing(8)
-        
+
         # Card 1: Security Score
         self.score_card = MetricCard("ĐIỂM BẢO MẬT", "0", "#4CAF50")
         metrics_grid.addWidget(self.score_card, 0, 0)
-        
+
         # Card 2: HTTPS Status
         self.https_card = MetricCard("HTTPS", "❓", "#FF9800")
         metrics_grid.addWidget(self.https_card, 0, 1)
-        
+
         # Card 3: Response Time
         self.time_card = MetricCard("THỜI GIAN", "0ms", "#2196F3")
         metrics_grid.addWidget(self.time_card, 0, 2)
-        
+
         # Card 4: HTTP Code
         self.code_card = MetricCard("HTTP CODE", "---", "#9C27B0")
         metrics_grid.addWidget(self.code_card, 0, 3)
-        
+
         layout.addLayout(metrics_grid)
-        
+
         # ===== STATUS INFORMATION =====
         status_group = QGroupBox("📡 THÔNG TIN TRẠNG THÁI")
         status_group.setMaximumHeight(150)
         status_layout = QFormLayout()
         status_layout.setVerticalSpacing(8)
         status_layout.setLabelAlignment(Qt.AlignRight)
-        
+
         self.url_label = QLabel("Chưa có dữ liệu")
         self.url_label.setWordWrap(True)
         self.online_label = QLabel("Chưa có dữ liệu")
@@ -205,102 +212,102 @@ class WebsiteScannerApp(QMainWindow):
         self.url_label.setStyleSheet(label_style)
         self.online_label.setStyleSheet(label_style)
         self.status_explanation.setStyleSheet(label_style)
-        
+
         for i in range(status_layout.rowCount()):
             item = status_layout.itemAt(i, QFormLayout.LabelRole)
             if item and item.widget():
                 item.widget().setStyleSheet("color: #4fc3f7; font-weight: 600; font-size: 12px;")
-    
+
         status_layout.addRow("URL:", self.url_label)
         status_layout.addRow("Online:", self.online_label)
         status_layout.addRow("Giải thích:", self.status_explanation)
-        
+
         status_group.setLayout(status_layout)
         layout.addWidget(status_group)
         layout.addSpacing(20)
-        
+
         # ===== SECURITY CHECKS =====
         checks_group = QGroupBox("✅ KIỂM TRA BẢO MẬT")
         checks_group.setMaximumHeight(150)
-        
+
         self.security_checks = SecurityCheckList()
         checks_layout = QVBoxLayout()
         checks_layout.addWidget(self.security_checks)
         checks_group.setLayout(checks_layout)
         layout.addWidget(checks_group)
-        
+
         layout.addStretch()
-        
+
         return widget
-    
+
     def create_security_tab(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        
+
         # ===== HEADERS TABLE =====
         headers_group = QGroupBox("🛡️ SECURITY HEADERS")
         headers_layout = QVBoxLayout()
-        
+
         self.headers_table = HeaderTable()
         headers_layout.addWidget(self.headers_table)
         headers_group.setLayout(headers_layout)
         layout.addWidget(headers_group)
-        
+
         # ===== SERVER INFORMATION =====
         server_group = QGroupBox("🖥️ THÔNG TIN SERVER")
         server_layout = QFormLayout()
-        
+
         self.server_label = QLabel("Chưa có dữ liệu")
         self.server_version_label = QLabel("Chưa có dữ liệu")
         self.directory_listing_label = QLabel("Chưa có dữ liệu")
-        
+
         server_layout.addRow("Server:", self.server_label)
         server_layout.addRow("Version:", self.server_version_label)
         server_layout.addRow("Directory Listing:", self.directory_listing_label)
-        
+
         server_group.setLayout(server_layout)
         layout.addWidget(server_group)
-        
+
         return widget
-    
+
     def create_comparison_tab(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        
+
         # ===== SECURITY SCORE PROGRESS =====
         score_group = QGroupBox("📈 ĐIỂM BẢO MẬT")
         score_layout = QVBoxLayout()
-        
+
         self.score_progress = SecurityScoreProgress()
         score_layout.addWidget(self.score_progress)
-        
+
         # Score details
         self.score_details_label = QLabel("Điểm: 0/100 (0%)")
         self.score_details_label.setAlignment(Qt.AlignCenter)
         score_layout.addWidget(self.score_details_label)
-        
+
         # Benchmark
         self.benchmark_label = QLabel("Mức độ: Chưa có dữ liệu")
         self.benchmark_label.setAlignment(Qt.AlignCenter)
         score_layout.addWidget(self.benchmark_label)
-        
+
         score_group.setLayout(score_layout)
         layout.addWidget(score_group)
-        
+
         # ===== COMPARISON WITH POPULAR SITES =====
         comparison_group = QGroupBox("🔍 SO SÁNH VỚI WEBSITE PHỔ BIẾN")
         comparison_layout = QVBoxLayout()
-        
+
         self.comparison_list = QListWidget()
         comparison_layout.addWidget(self.comparison_list)
-        
+
         comparison_group.setLayout(comparison_layout)
         layout.addWidget(comparison_group)
-        
+
         # ===== RECOMMENDATIONS =====
         recommendations_group = QGroupBox("💡 ĐỀ XUẤT CẢI THIỆN")
         recommendations_layout = QVBoxLayout()
-        
+
         self.recommendations_text = QTextEdit()
         self.recommendations_text.setReadOnly(True)
         self.recommendations_text.setPlaceholderText("Đề xuất sẽ hiển thị ở đây sau khi quét...")
@@ -309,30 +316,30 @@ class WebsiteScannerApp(QMainWindow):
         recommendations_layout.addWidget(self.recommendations_text)
         recommendations_group.setLayout(recommendations_layout)
         layout.addWidget(recommendations_group)
-        
+
         return widget
-    
+
     def create_details_tab(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        
+
         # ===== SECURITY SUMMARY =====
         summary_group = QGroupBox("⚠️ TỔNG HỢP CẢNH BÁO")
         summary_layout = QVBoxLayout()
-        
+
         self.warnings_text = QTextEdit()
         self.warnings_text.setReadOnly(True)
         self.warnings_text.setPlaceholderText("Cảnh báo bảo mật sẽ hiển thị ở đây...")
         self.warnings_text.setMaximumHeight(150)
-        
+
         summary_layout.addWidget(self.warnings_text)
         summary_group.setLayout(summary_layout)
         layout.addWidget(summary_group)
-        
+
         # ===== RAW DATA =====
         raw_group = QGroupBox("📄 DỮ LIỆU THÔ")
         raw_layout = QVBoxLayout()
-        
+
         self.raw_data_text = QTextEdit()
         self.raw_data_text.setReadOnly(True)
         self.raw_data_text.setPlaceholderText("Dữ liệu thô sẽ hiển thị ở đây...")
@@ -341,33 +348,32 @@ class WebsiteScannerApp(QMainWindow):
         raw_layout.addWidget(self.raw_data_text)
         raw_group.setLayout(raw_layout)
         layout.addWidget(raw_group)
-        
+
         return widget
-    
-    
+
     def clear_basic_checks_results(self):
         """Xóa tất cả kết quả basic checks"""
         # Khởi tạo nếu chưa có
-        if not hasattr(self, 'basic_check_results'):
+        if not hasattr(self, "basic_check_results"):
             self.basic_check_results = {}
-    
+
         # Xóa dữ liệu
         self.basic_check_results.clear()
-        
+
         # Xóa nội dung text widget
-        if hasattr(self, 'basic_results_text'):
+        if hasattr(self, "basic_results_text"):
             self.basic_results_text.clear()
             # Thêm thông báo sau khi xóa
             self.basic_results_text.setPlaceholderText("Kết quả quét sẽ hiển thị ở đây...")
-    
+
         # Reset advanced panel
-        if hasattr(self, 'advanced_panel'):
+        if hasattr(self, "advanced_panel"):
             self.advanced_panel.clear_results()
-        
+
         # Hiển thị thông báo thành công
         msg_box = QMessageBox(self)
         msg_box.setWindowTitle("Thành công")
-        
+
         html_content = """
         <html>
         <body style="color: black; font-family: Arial, sans-serif;">
@@ -380,12 +386,12 @@ class WebsiteScannerApp(QMainWindow):
         </body>
         </html>
         """
-        
+
         msg_box.setText(html_content)
         msg_box.setTextFormat(Qt.RichText)
         msg_box.setIcon(QMessageBox.NoIcon)
         msg_box.setStandardButtons(QMessageBox.Ok)
-    
+
         msg_box.setStyleSheet("""
             QMessageBox {
                 background-color: white;
@@ -402,24 +408,25 @@ class WebsiteScannerApp(QMainWindow):
                 background-color: #45a049;
             }
         """)
-    
+
         msg_box.exec_()
-    
+
         self.status_bar.showMessage("Đã xóa tất cả kết quả basic checks")
+
     def start_basic_scan(self, url, scan_type):
-        """Bắt đầu quét nâng cao từ basic_check """
+        """Bắt đầu quét nâng cao từ basic_check"""
         if not url or not url.strip():
             QMessageBox.warning(self, "Lỗi", "Vui lòng nhập URL trước!")
             return
-        
+
         # Khởi tạo nếu chưa có
-        if not hasattr(self, 'basic_check_results'):
+        if not hasattr(self, "basic_check_results"):
             self.basic_check_results = {}
-    
+
         # Cập nhật panel trạng thái
-        if hasattr(self, 'advanced_panel'):
+        if hasattr(self, "advanced_panel"):
             self.advanced_panel.set_scan_progress(scan_type, True)
-        
+
         # Tạo thread
         self.basic_scan_thread = AdvancedScanThread(url, scan_type)
         self.basic_scan_thread.scan_complete.connect(self.on_basic_scan_complete)
@@ -430,31 +437,31 @@ class WebsiteScannerApp(QMainWindow):
     def on_basic_scan_complete(self, results, scan_type):
         """Xử lý khi quét nâng cao hoàn tất - PHƯƠNG THỨC CÒN THIẾU"""
         # Khởi tạo nếu chưa có
-        if not hasattr(self, 'basic_check_results'):
+        if not hasattr(self, "basic_check_results"):
             self.basic_check_results = {}
-    
+
         # Lưu kết quả
         self.basic_check_results[scan_type] = results
-        
+
         # Cập nhật panel
-        if hasattr(self, 'advanced_panel'):
+        if hasattr(self, "advanced_panel"):
             self.advanced_panel.set_scan_progress(scan_type, False)
             self.advanced_panel.update_scan_results(scan_type, results)
-        
+
         # Hiển thị kết quả chi tiết
         self.display_basic_check_results(results, scan_type)
-    
+
         # Chuyển sang tab Basic Checks (index 4)
         self.tab_widget.setCurrentIndex(4)
-        
+
         # Hiển thị thông báo
         scan_names = {
             "common_vulns": "lỗi phổ biến",
             "xss": "XSS",
             "open_redirect": "Open Redirect",
-            "directory": "Directory Listing"
+            "directory": "Directory Listing",
         }
-    
+
         name = scan_names.get(scan_type, "quét")
         msg_box = QMessageBox(self)
         msg_box.setWindowTitle("Hoàn thành")
@@ -468,20 +475,20 @@ class WebsiteScannerApp(QMainWindow):
             </div>
             <div style="font-size: 10pt; color: #424242; line-height: 1.4;">
                 Đã hoàn thành quét <b>{name}</b><br>
-                URL: <span style="color: #1565C0;">{results.get('url', 'N/A')[:50]}...</span>
+                URL: <span style="color: #1565C0;">{results.get("url", "N/A")[:50]}...</span>
             </div>
         </body>
         </html>
         """
         msg_box.setText(html_content)
         msg_box.setTextFormat(Qt.RichText)  # Cho phép hiển thị HTML
-        
+
         # Đặt icon thành NoIcon để không hiển thị icon mặc định
         msg_box.setIcon(QMessageBox.NoIcon)
-        
+
         # Chỉ có nút OK
         msg_box.setStandardButtons(QMessageBox.Ok)
-         # Style cho QMessageBox
+        # Style cho QMessageBox
         msg_box.setStyleSheet("""
             QMessageBox {
                 background-color: white;
@@ -505,11 +512,12 @@ class WebsiteScannerApp(QMainWindow):
         """)
         # Hiển thị message box
         msg_box.exec_()
+
     def on_basic_scan_error(self, error_msg, scan_type):
         """Xử lý lỗi khi quét nâng cao - PHƯƠNG THỨC CÒN THIẾU"""
-        if hasattr(self, 'advanced_panel'):
+        if hasattr(self, "advanced_panel"):
             self.advanced_panel.set_scan_progress(scan_type, False)
-    
+
         QMessageBox.critical(self, "Lỗi quét", f"{error_msg}\n\nLoại quét: {scan_type}")
 
     def on_basic_scan_progress(self, message, scan_type):
@@ -518,138 +526,143 @@ class WebsiteScannerApp(QMainWindow):
 
     def display_basic_check_results(self, results, scan_type):
         """Hiển thị kết quả quét nâng cao - Phiên bản đơn giản"""
-        if not hasattr(self, 'basic_results_text'):
+        if not hasattr(self, "basic_results_text"):
             return
-        
+
         current_text = self.basic_results_text.toPlainText()
         new_content = []
-        
+
         # Thêm separator nếu đã có nội dung
         if current_text:
             new_content.append(current_text)
-            new_content.append("\n" + "="*60 + "\n")
-        
+            new_content.append("\n" + "=" * 60 + "\n")
+
         # Thêm kết quả mới
         new_content.append(f"【{scan_type.upper()}】 Kết quả quét")
         new_content.append(f"URL: {results.get('url', 'N/A')}")
         new_content.append(f"Thời gian: {results.get('scan_time', 'N/A')}")
-        new_content.append("-"*40)
-    
+        new_content.append("-" * 40)
+
         # Thêm chi tiết theo loại quét
         if scan_type == "common_vulns":
-            vulns = results.get('common_vulns', [])
+            vulns = results.get("common_vulns", [])
             new_content.append(f"Lỗi phổ biến: {len(vulns)}")
             for vuln in vulns:
-                new_content.append(f"• {vuln.get('type', 'Unknown')}: {vuln.get('description', '')}")
-    
+                new_content.append(
+                    f"• {vuln.get('type', 'Unknown')}: {vuln.get('description', '')}"
+                )
+
         elif scan_type == "xss":
-            xss_vulns = results.get('xss_vulnerabilities', [])
+            xss_vulns = results.get("xss_vulnerabilities", [])
             new_content.append(f"Lỗi XSS: {len(xss_vulns)}")
             for xss in xss_vulns[:3]:  # Chỉ hiển thị 3 lỗi đầu
                 new_content.append(f"• Parameter: {xss.get('parameter', 'N/A')}")
-        
+
         elif scan_type == "open_redirect":
-            redirects = results.get('open_redirects', [])
+            redirects = results.get("open_redirects", [])
             new_content.append(f"Lỗi Open Redirect: {len(redirects)}")
-        
+
         elif scan_type == "directory":
-            listings = results.get('directory_listing', [])
+            listings = results.get("directory_listing", [])
             new_content.append(f"Directory Listing: {len(listings)}")
             for listing in listings[:3]:
                 new_content.append(f"• {listing.get('directory', 'N/A')}")
-    
+
         # Hiển thị
         self.basic_results_text.setPlainText("\n".join(new_content))
 
     def setup_menu(self):
         menubar = self.menuBar()
         menubar.setNativeMenuBar(False)
-        
+
         # File menu
         file_menu = menubar.addMenu("📁 File")
-        
+
         new_action = QAction("Quét mới", self)
         new_action.triggered.connect(self.new_scan)
         file_menu.addAction(new_action)
-        
+
         export_action = QAction("Xuất báo cáo...", self)
         export_action.triggered.connect(self.export_report)
         file_menu.addAction(export_action)
-        
+
         file_menu.addSeparator()
-        
+
         exit_action = QAction("Thoát", self)
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
-        
+
         # Help menu
         help_menu = menubar.addMenu("❓ Help")
-        
+
         about_action = QAction("Giới thiệu", self)
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
-    
+
     # ===== CORE SCANNING LOGIC =====
-    
+
     def start_scan(self):
         url = self.input_panel.get_url()
         if not url:
             QMessageBox.warning(self, "⚠️ Cảnh báo", "Vui lòng nhập URL để quét!")
             return
-    
+
         # Disable UI during scan
         self.set_ui_enabled(False)
-    
+
         # Animated progress bar for security scan
         self.progress_bar.start_animation()
-    
+
         self.status_bar.showMessage(f"🔍 Đang quét bảo mật: {url}...")
-    
+
         # Security scan animation
         self.scan_animation = QPropertyAnimation(self.input_panel.scan_btn, b"geometry")
         self.scan_animation.setDuration(500)
         self.scan_animation.setStartValue(self.input_panel.scan_btn.geometry())
-        self.scan_animation.setKeyValueAt(0.5, QRect(
-            self.input_panel.scan_btn.x() - 3, 
-            self.input_panel.scan_btn.y() - 3,
-            self.input_panel.scan_btn.width() + 6, 
-            self.input_panel.scan_btn.height() + 6
-        ))
+        self.scan_animation.setKeyValueAt(
+            0.5,
+            QRect(
+                self.input_panel.scan_btn.x() - 3,
+                self.input_panel.scan_btn.y() - 3,
+                self.input_panel.scan_btn.width() + 6,
+                self.input_panel.scan_btn.height() + 6,
+            ),
+        )
         self.scan_animation.setEndValue(self.input_panel.scan_btn.geometry())
         self.scan_animation.setLoopCount(2)
         self.scan_animation.start()
-    
+
         # Run scan in thread
         self.scan_thread = BasicScanThread(url)
         self.scan_thread.scan_complete.connect(self.on_scan_complete)
         self.scan_thread.scan_error.connect(self.on_scan_error)
         self.scan_thread.start()
-        
+
     def on_scan_complete(self, results):
         """Xử lý kết quả quét hoàn tất"""
         self.scan_results = results
         # Cập nhật Advanced Panel với URL
-        if hasattr(self, 'advanced_panel'):
-            self.advanced_panel.set_current_url(results.get('url', ''))
+        if hasattr(self, "advanced_panel"):
+            self.advanced_panel.set_current_url(results.get("url", ""))
         # Cập nhật UI
         self.update_overview_tab(results)
         self.update_security_tab(results)
         self.update_comparison_tab(results)
         self.update_details_tab(results)
-        
+
         # Reset UI
         self.set_ui_enabled(True)
         self.progress_bar.setVisible(False)
         self.status_bar.showMessage(f"Hoàn thành quét {results['url']}")
-        
+
         # Switch to overview tab
         self.tab_widget.setCurrentIndex(0)
         # Hiển thị thông báo quét hoàn tất (SCAN CHÍNH)
         msg_box = QMessageBox(self)
         msg_box.setWindowTitle("Hoàn thành")
         # Tính điểm bảo mật
-        score = results.get('score', 0)
-        url = results.get('url', 'N/A')
+        score = results.get("score", 0)
+        url = results.get("url", "N/A")
         # Xác định mức độ bảo mật
         if score >= 80:
             status_text = "🟢 BẢO MẬT TỐT"
@@ -701,122 +714,126 @@ class WebsiteScannerApp(QMainWindow):
     """)
         msg_box.exec_()
         # Cập nhật Advanced Panel với URL
-        if hasattr(self, 'advanced_panel'):
-            self.advanced_panel.set_current_url(results.get('url', ''))
-    
+        if hasattr(self, "advanced_panel"):
+            self.advanced_panel.set_current_url(results.get("url", ""))
+
     def on_scan_error(self, error_msg):
         QMessageBox.critical(self, "Lỗi", f"Quét thất bại:\n{error_msg}")
         self.set_ui_enabled(True)
         self.progress_bar.setVisible(False)
         self.status_bar.showMessage("Quét thất bại")
-    
+
     def update_overview_tab(self, results):
         """Cập nhật tab tổng quan"""
         # Cập nhật metrics cards
         self.score_card.set_value(f"{results.get('score', 0)}")
-        
-        https_text = "✅" if results.get('https') else "❌"
+
+        https_text = "✅" if results.get("https") else "❌"
         self.https_card.set_value(https_text)
-        
-        response_time = results.get('response_time', 0)
+
+        response_time = results.get("response_time", 0)
         if isinstance(response_time, float):
             response_time = int(response_time)
         self.time_card.set_value(f"{response_time}ms")
-        self.code_card.set_value(str(results.get('http_code', '---')))
-        
+        self.code_card.set_value(str(results.get("http_code", "---")))
+
         # Cập nhật thông tin trạng thái
-        self.url_label.setText(results.get('url', 'N/A'))
-        
-        online_text = "✅ ONLINE" if results.get('online', False) else "❌ OFFLINE"
+        self.url_label.setText(results.get("url", "N/A"))
+
+        online_text = "✅ ONLINE" if results.get("online", False) else "❌ OFFLINE"
         self.online_label.setText(online_text)
-        
+
         # Giải thích status code
-        http_code = results.get('http_code', 0)
+        http_code = results.get("http_code", 0)
         status_explanation = self.explain_status_code(http_code)
         self.status_explanation.setText(status_explanation)
-        
+
         # Cập nhật security checks
-        checks = results.get('security_checks', {})
+        checks = results.get("security_checks", {})
         self.security_checks.update_checks(checks)
-    
+
     def update_security_tab(self, results):
         """Cập nhật tab bảo mật"""
         # Cập nhật headers table
-        headers = results.get('headers', {})
+        headers = results.get("headers", {})
         self.headers_table.update_data(headers)
-        
+
         # Cập nhật server info
-        server = results.get('server', 'Không xác định')
+        server = results.get("server", "Không xác định")
         self.server_label.setText(server)
-        
+
         # Server version warning
         if server and server != "Không xác định":
             warning = f"⚠️ {self.explain_server_version(server)}"
             self.server_version_label.setText(warning)
         else:
             self.server_version_label.setText("✅ Ẩn (tốt)")
-        
+
         # Directory listing
-        dirs = results.get('directory_listing', [])
+        dirs = results.get("directory_listing", [])
         if dirs:
             dir_text = f"❌ PHÁT HIỆN ({len(dirs)})\n" + "\n".join(dirs[:3])
             if len(dirs) > 3:
-                dir_text += f"\nvà {len(dirs)-3} thư mục khác..."
+                dir_text += f"\nvà {len(dirs) - 3} thư mục khác..."
             self.directory_listing_label.setText(dir_text)
         else:
             self.directory_listing_label.setText("✅ KHÔNG PHÁT HIỆN")
-    
+
     def update_comparison_tab(self, results):
         """Cập nhật tab so sánh"""
-        score = results.get('score', 0)
-        
+        score = results.get("score", 0)
+
         # Update progress bar
         self.score_progress.update_score(score)
-        
+
         # Update score details
-        total_pts = results.get('total_points', 100)
-        achieved_pts = results.get('achieved_points', 0)
+        total_pts = results.get("total_points", 100)
+        achieved_pts = results.get("achieved_points", 0)
         self.score_details_label.setText(f"Điểm: {achieved_pts}/{total_pts} ({score}%)")
-        
+
         # Update benchmark
         benchmark = self.get_security_benchmark(score)
         self.benchmark_label.setText(f"Mức độ: {benchmark}")
-        
+
         # Update comparison list
         self.comparison_list.clear()
         comparisons = self.compare_with_popular_sites(score)
         for comparison in comparisons:
             item = QListWidgetItem(comparison)
             self.comparison_list.addItem(item)
-        
+
         # Update recommendations
-        recommendations = results.get('recommendations', [])
+        recommendations = results.get("recommendations", [])
         if recommendations:
             rec_text = "\n".join([f"• {rec}" for rec in recommendations])
             self.recommendations_text.setPlainText(rec_text)
         else:
-            self.recommendations_text.setPlainText("🎉 Website của bạn có bảo mật tốt!\nTiếp tục duy trì và cập nhật thường xuyên.")
-    
+            self.recommendations_text.setPlainText(
+                "🎉 Website của bạn có bảo mật tốt!\nTiếp tục duy trì và cập nhật thường xuyên."
+            )
+
     def update_details_tab(self, results):
         """Cập nhật tab chi tiết"""
         # Security warnings
-        warnings = results.get('warnings', [])
+        warnings = results.get("warnings", [])
         if warnings:
             warnings_text = "\n".join(warnings)
             self.warnings_text.setPlainText(warnings_text)
         else:
             self.warnings_text.setPlainText("🔐 Không phát hiện rủi ro nghiêm trọng.")
-        
+
         # Raw data (JSON format)
         raw_data = json.dumps(results, indent=2, ensure_ascii=False)
         self.raw_data_text.setPlainText(raw_data)
+
     def on_url_changed(self):
         """Khi URL input thay đổi"""
         url = self.input_panel.get_url()
-        if hasattr(self, 'advanced_panel'):
+        if hasattr(self, "advanced_panel"):
             self.advanced_panel.set_current_url(url)
+
     # ===== HELPER FUNCTIONS =====
-    
+
     def explain_status_code(self, code):
         """Giải thích ý nghĩa mã HTTP status"""
         status_explanations = {
@@ -830,29 +847,25 @@ class WebsiteScannerApp(QMainWindow):
             500: "🔥 LỖI SERVER - Máy chủ gặp sự cố",
             502: "🔥 LỖI GATEWAY - Gateway không phản hồi",
             503: "🔥 DỊCH VỤ KHÔNG KHẢ DỤNG - Server quá tải",
-            504: "🔥 GATEWAY TIMEOUT - Gateway hết thời gian chờ"
+            504: "🔥 GATEWAY TIMEOUT - Gateway hết thời gian chờ",
         }
         return status_explanations.get(code, f"❓ MÃ LẠ: {code}")
-    
+
     def explain_security_header(self, header_name):
         explanations = {
-            "Strict-Transport-Security":
-            "Không có HSTS → Trình duyệt không ép dùng HTTPS, dễ bị nghe lén khi bị chuyển về HTTP.",
-            "X-Frame-Options":
-            "Không có X-Frame-Options → Website có thể bị nhúng vào trang giả mạo để lừa người dùng bấm nhầm (clickjacking).",
-            "X-Content-Type-Options":
-            "Không có X-Content-Type-Options → Trình duyệt có thể hiểu sai loại file, tăng nguy cơ chạy mã độc.",
-            "Content-Security-Policy":
-            "Không có CSP → Website dễ bị chèn mã độc (XSS) từ script bên ngoài.",
+            "Strict-Transport-Security": "Không có HSTS → Trình duyệt không ép dùng HTTPS, dễ bị nghe lén khi bị chuyển về HTTP.",
+            "X-Frame-Options": "Không có X-Frame-Options → Website có thể bị nhúng vào trang giả mạo để lừa người dùng bấm nhầm (clickjacking).",
+            "X-Content-Type-Options": "Không có X-Content-Type-Options → Trình duyệt có thể hiểu sai loại file, tăng nguy cơ chạy mã độc.",
+            "Content-Security-Policy": "Không có CSP → Website dễ bị chèn mã độc (XSS) từ script bên ngoài.",
         }
         return explanations.get(header_name, "Không có giải thích cho header này.")
-    
+
     def explain_server_version(self, server):
         return (
             f"Server để lộ phiên bản ({server}) → Hacker có thể tìm CVE đúng phiên bản để khai thác."
             " Nên ẩn version hoặc dùng server_tokens off."
         )
-    
+
     def get_security_benchmark(self, score):
         """So sánh điểm với các mức chuẩn"""
         benchmarks = {
@@ -860,15 +873,15 @@ class WebsiteScannerApp(QMainWindow):
             "🟡 KHÁ": 70,
             "🟠 TRUNG BÌNH": 50,
             "🔴 YẾU": 30,
-            "⚫ RẤT YẾU": 0
+            "⚫ RẤT YẾU": 0,
         }
-        
+
         for level, min_score in benchmarks.items():
             if score >= min_score:
                 return level
-        
+
         return "⚫ RẤT YẾU"
-    
+
     def compare_with_popular_sites(self, score):
         """So sánh với các website phổ biến"""
         popular_sites_scores = {
@@ -878,9 +891,9 @@ class WebsiteScannerApp(QMainWindow):
             "https://microsoft.com": 88,
             "https://apple.com": 92,
             "Website trung bình": 65,
-            "Website yếu (HTTP only)": 30
+            "Website yếu (HTTP only)": 30,
         }
-        
+
         comparisons = []
         for site, site_score in popular_sites_scores.items():
             diff = score - site_score
@@ -892,191 +905,141 @@ class WebsiteScannerApp(QMainWindow):
                 comparisons.append(f"≈ Kém hơn {site} một chút")
             else:
                 comparisons.append(f"✗ Kém hơn {site} nhiều")
-        
+
         return comparisons[:3]
-    
+
     # ===== UI UTILITIES =====
-    
+
     def set_ui_enabled(self, enabled):
         """Bật/tắt các control UI"""
         self.input_panel.set_scan_button_enabled(enabled)
         self.input_panel.clear_btn.setEnabled(enabled)
         self.input_panel.url_input.setEnabled(enabled)
-    
+
     def clear_results(self):
         """Xóa kết quả hiện tại"""
         self.scan_results = {}
-        
+
         # Reset overview
         self.score_card.set_value("0")
         self.https_card.set_value("❓")
         self.time_card.set_value("0ms")
         self.code_card.set_value("---")
-        
+
         self.url_label.setText("Chưa có dữ liệu")
         self.online_label.setText("Chưa có dữ liệu")
         self.status_explanation.setText("Chưa có dữ liệu")
-        
+
         # Reset security checks
         self.security_checks.update_checks({})
-        
+
         # Reset security tab
         self.headers_table.setRowCount(0)
         self.server_label.setText("Chưa có dữ liệu")
         self.server_version_label.setText("Chưa có dữ liệu")
         self.directory_listing_label.setText("Chưa có dữ liệu")
-        
+
         # Reset comparison tab
         self.score_progress.update_score(0)
         self.score_details_label.setText("Điểm: 0/100 (0%)")
         self.benchmark_label.setText("Mức độ: Chưa có dữ liệu")
         self.comparison_list.clear()
         self.recommendations_text.clear()
-        
+
         # Reset details tab
         self.warnings_text.clear()
         self.raw_data_text.clear()
-        
+
         # Clear URL input
         self.input_panel.clear_url()
-        
+
         self.status_bar.showMessage("Đã xóa kết quả. Sẵn sàng quét mới.")
-    
+
     def new_scan(self):
         """Bắt đầu quét mới"""
         self.clear_results()
+
     def export_report(self):
         """Xuất báo cáo - GỌI TỪ GUI"""
         if not self.scan_results:
             QMessageBox.warning(self, "Không có dữ liệu", "Vui lòng quét website trước!")
             return
-        
+
         # Hiển thị hộp thoại chọn file
-        file_path, selected_filter = QFileDialog.getSaveFileName(
+        file_path, _selected_filter = QFileDialog.getSaveFileName(
             self,
             "Lưu báo cáo",
             "",
-            "PDF Files (*.pdf);;HTML Files (*.html);;JSON Files (*.json);;Text Files (*.txt)"
+            "PDF Files (*.pdf);;HTML Files (*.html);;JSON Files (*.json);;Text Files (*.txt)",
         )
-        
-        if file_path:
-            try:
-                # Xác định loại file
-                if file_path.endswith('.pdf'):
-                    file_type = 'pdf'
-                elif file_path.endswith('.html'):
-                    file_type = 'html'
-                elif file_path.endswith('.json'):
-                    file_type = 'json'
-                else:
-                    file_type = 'txt'
-                
-                # Tạo ReportExporter và xuất file
-                exporter = ReportExporter(self.scan_results, self)
-                success = exporter.export_report(file_path, file_type)
-                
-                if success:
-                    # Hiển thị thông báo thành công
-                    success_msg = f"✅ Đã xuất báo cáo thành công!\n\n"
-                    success_msg += f"📄 File: {os.path.basename(file_path)}\n"
-                    success_msg += f"📁 Đường dẫn: {file_path}\n"
-                    success_msg += f"📏 Kích thước: {os.path.getsize(file_path):,} bytes"
-                    
-                    # Tạo message box
-                    msg_box = QMessageBox(self)
-                    msg_box.setWindowTitle("Export Successful")
-                    # Sử dụng HTML với style màu đen
-                    msg_box.setText(
-                        "<html>"
-                        "<body style='color: black;'>"
-                        "<span style='font-size: 8pt; font-weight: bold;'>Xuất file PDF thành công!</span><br><br>"
-                        f"<span style='color: #333333;'>Tên file: {os.path.basename(file_path)}</span>"
-                        "</body>"
-                        "</html>"
-                        
-                    )
-                    # KHÔNG có icon mặc định
-                    msg_box.setIcon(QMessageBox.NoIcon)
-                    
-                    # Chỉ có nút OK
-                    msg_box.setStandardButtons(QMessageBox.Ok)
-                    
-                    response = msg_box.exec_()
-                    
-                    if response == 0:  # Nút "Mở thư mục"
-                        # Mở thư mục chứa file
-                        if sys.platform == 'win32':
-                            os.startfile(os.path.dirname(file_path))
-                        elif sys.platform == 'darwin':  # macOS
-                            subprocess.call(['open', os.path.dirname(file_path)])
-                        else:  # Linux
-                            subprocess.call(['xdg-open', os.path.dirname(file_path)])
-                else:
-                    QMessageBox.critical(self, "Lỗi", "Xuất báo cáo thất bại!")
-                    
-            except Exception as e:
-                QMessageBox.critical(self, "Lỗi", f"Xuất báo cáo thất bại:\n{str(e)}")
-    
+
+        if not file_path:
+            return
+        file_type = os.path.splitext(file_path)[1].lstrip(".").lower()
+        if file_type not in ("pdf", "html", "json", "txt"):
+            file_type = "txt"
+        try:
+            ReportExporter(self.scan_results).export_report(file_path, file_type)
+        except ExportError as exc:
+            QMessageBox.critical(self, "Lỗi", str(exc))
+            return
+
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle("Xuất báo cáo")
+        msg_box.setIcon(QMessageBox.Information)
+        msg_box.setText(
+            f"Đã xuất báo cáo {file_type.upper()} thành công.\n\n"
+            f"Tệp: {os.path.basename(file_path)}\n"
+            f"Kích thước: {os.path.getsize(file_path):,} bytes"
+        )
+        open_button = msg_box.addButton("Mở thư mục", QMessageBox.ActionRole)
+        msg_box.addButton(QMessageBox.Ok)
+        msg_box.exec_()
+        if msg_box.clickedButton() is open_button:
+            folder = os.path.dirname(os.path.abspath(file_path))
+            if sys.platform == "win32":
+                os.startfile(folder)  # noqa: S606
+            elif sys.platform == "darwin":
+                subprocess.call(["open", folder])  # noqa: S603, S607
+            else:
+                subprocess.call(["xdg-open", folder])  # noqa: S603, S607
+
     def create_basic_checks_tab(self):
         """Tạo tab Basic Checks cho quét nâng cao - Phiên bản đơn giản"""
         widget = QWidget()
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
-    
-        # ===== THÔNG BÁO NẾU BASIC_CHECK KHÔNG CÓ SẴN =====
-        if not ADVANCED_SCAN_AVAILABLE:
-            warning_label = QLabel(
-                "⚠️ Module basic_check chưa sẵn sàng!\n"
-                "Vui lòng cài đặt dependencies:\n"
-                "pip install beautifulsoup4 requests lxml"
-            )
-            warning_label.setAlignment(Qt.AlignCenter)
-            warning_label.setWordWrap(True)
-            warning_label.setStyleSheet("""
-                QLabel {
-                    color: #ff9800;
-                    font-size: 12px;
-                    font-weight: bold;
-                    padding: 20px;
-                    border: 2px dashed #ff9800;
-                    border-radius: 10px;
-                    background-color: rgba(255, 152, 0, 0.1);
-                }
-            """)
-            layout.addWidget(warning_label)
-            layout.addStretch()
-            return widget
-    
+
         # ===== PANEL QUÉT NÂNG CAO =====
         self.advanced_panel = AdvancedScanPanel()
         layout.addWidget(self.advanced_panel)
-        
+
         # ===== KẾT QUẢ QUÉT =====
         results_group = QGroupBox("📊 KẾT QUẢ QUÉT")
         results_layout = QVBoxLayout()
-    
+
         # Chỉ cần 1 text edit cho tất cả kết quả
         self.basic_results_text = QTextEdit()
         self.basic_results_text.setReadOnly(True)
         self.basic_results_text.setPlaceholderText("Kết quả quét sẽ hiển thị ở đây...")
         self.basic_results_text.setMaximumHeight(300)
-    
+
         results_layout.addWidget(self.basic_results_text)
         results_group.setLayout(results_layout)
         layout.addWidget(results_group)
-    
+
         # ===== NÚT ĐIỀU KHIỂN =====
-         # Tạo layout container để căn giữa
+        # Tạo layout container để căn giữa
         button_container = QWidget()
         button_layout = QHBoxLayout(button_container)
         button_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         # Thêm stretch trước để đẩy nút vào giữa
         button_layout.addStretch()
 
         button_layout = QHBoxLayout()
-        
+
         clear_btn = QPushButton("🗑️ Xóa kết quả")
         clear_btn.setObjectName("secondaryButton")
 
@@ -1087,28 +1050,36 @@ class WebsiteScannerApp(QMainWindow):
         clear_btn.clicked.connect(self.clear_basic_checks_results)
         button_layout.addWidget(clear_btn)
 
-         # Thêm stretch sau để đẩy nút vào giữa
+        # Thêm stretch sau để đẩy nút vào giữa
         button_layout.addStretch()
-        
+
         layout.addWidget(button_container)
 
-        
-        
         # Kết nối signals từ AdvancedScanPanel
-        if hasattr(self, 'advanced_panel'):
-            self.advanced_panel.scanBasicChecks.connect(lambda url: self.start_basic_scan(url, "common_vulns"))
+        if hasattr(self, "advanced_panel"):
+            self.advanced_panel.scanBasicChecks.connect(
+                lambda url: self.start_basic_scan(url, "common_vulns")
+            )
             self.advanced_panel.scanXSS.connect(lambda url: self.start_basic_scan(url, "xss"))
-            self.advanced_panel.scanOpenRedirect.connect(lambda url: self.start_basic_scan(url, "open_redirect"))
-            self.advanced_panel.scanDirectoryListing.connect(lambda url: self.start_basic_scan(url, "directory"))
-    
+            self.advanced_panel.scanOpenRedirect.connect(
+                lambda url: self.start_basic_scan(url, "open_redirect")
+            )
+            self.advanced_panel.scanDirectoryListing.connect(
+                lambda url: self.start_basic_scan(url, "directory")
+            )
+
         # Khởi tạo lưu trữ kết quả
         self.basic_check_results = {}
-        
+
         return widget
+
     def show_about(self):
-        QMessageBox.about(self, "Giới thiệu",
+        QMessageBox.about(
+            self,
+            "Giới thiệu",
             "<h2>Website Security Scanner Pro</h2>"
             "<p>Phiên bản: 1.0.0</p>"
             "<p>Công cụ quét bảo mật website chuyên nghiệp</p>"
             "<p>Phát triển với PyQt5</p>"
-            "<p>© 2025 - Website Security Scanner</p>")
+            "<p>© 2025 - Website Security Scanner</p>",
+        )

@@ -1,71 +1,121 @@
-# Website Scanner
+# webaudit-kit
 
-A desktop tool (Python + PyQt5) that checks the basic security posture of a website **you own or are authorised to test**: availability, HTTPS, security headers, exposed directory listings, server banner disclosure, and a set of light, non-destructive checks for common web issues. Results can be exported to PDF, HTML, JSON or TXT.
+Basic website security auditing for sites **you own or are authorised to test**: availability, HTTPS, security headers, exposed directory listings, server banner disclosure, and light, non-destructive checks for common web issues. Use it as a Python library, a command-line tool, or a PyQt5 desktop app. Reports export to PDF, HTML, JSON or TXT.
 
-> **Use only on sites you own or have written permission to test.** The advanced checks send crafted requests (for example harmless XSS / open-redirect probes). Scanning systems without permission may be illegal.
+> **Authorised use only.** The advanced checks send crafted requests (for example harmless XSS and open-redirect probes). Scanning systems without permission may be illegal. See [SECURITY.md](SECURITY.md).
 
-The interface is in Vietnamese.
+The interface and report text are in Vietnamese.
 
-## Features
+## Install
 
-**Basic scan**
+Requires Python 3.10+.
+
+```bash
+pip install "webaudit-kit[all] @ git+https://github.com/Tonystark300398/webaudit-kit.git"
+```
+
+| Extra | Adds |
+|---|---|
+| *(none)* | library and `webaudit` CLI (`requests`, `beautifulsoup4`) |
+| `[gui]` | desktop app (`PyQt5`) |
+| `[pdf]` | PDF reports (`reportlab`) |
+| `[all]` | both |
+
+## Usage
+
+### Command line
+
+```bash
+webaudit scan example.com                         # summary on screen
+webaudit scan example.com -f json                 # JSON on stdout
+webaudit scan example.com --advanced -f html -o report.html
+webaudit gui                                      # open the desktop app
+webaudit --help
+```
+
+Exit codes: `0` success, `1` report could not be written, `2` target unreachable or bad arguments.
+
+### Desktop app
+
+```bash
+webaudit-gui
+```
+
+### Library
+
+```python
+from webaudit.core import run_basic_scan
+from webaudit.core.advanced import AdvancedScanner
+from webaudit.reporting import ReportExporter
+
+result = run_basic_scan("example.com")
+print(result["score"], result["warnings"])
+
+result["advanced"] = AdvancedScanner(result["url"]).scan_all()
+ReportExporter(result).export_report("report.json", "json")
+```
+
+## What it checks
+
+**Basic scan** (`webaudit.core.scan.run_basic_scan`)
 - Status: online/offline, HTTP code, response time, final URL after redirects
 - HTTPS: whether the site ends up on HTTPS
 - Security headers: `Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`, `Content-Security-Policy`
 - Directory listing on common paths (`/admin/`, `/uploads/`, `/backup/`…)
 - Server version disclosure via the `Server` header
-- Security score with warnings and recommendations
+- A 0–100 score with warnings and recommendations
 
-**Advanced scan** (`CommonScanner`)
-- Common issues: dangerous HTTP methods, sensitive files (`.env`, `.git/config`…), information leakage, basic SQL-injection error signatures, CORS configuration
+| Check | Points |
+|---|---|
+| HTTPS | 30 |
+| Each security header | 10 (40 total) |
+| No directory listing | 15 |
+| Server banner hidden | 15 (10 if only the name shows, 5 if the version shows) |
+
+**Advanced scan** (`webaudit.core.advanced.AdvancedScanner`)
+- Dangerous HTTP methods, sensitive files (`.env`, `.git/config`…), information leakage, SQL error signatures, CORS configuration
 - Basic reflected XSS probe
 - Open redirect probe
 - Directory listing
 - Basic configuration checks
 
-**Reports:** export the last scan to PDF, HTML, JSON or TXT.
+## Project layout
 
-## Getting started
+```
+src/webaudit/
+├─ cli.py               # `webaudit` command
+├─ core/                # scanning logic, no GUI dependency
+│  ├─ http.py           # shared User-Agent and timeouts
+│  ├─ status.py         # availability
+│  ├─ checks.py         # HTTPS, headers, directory listing, server banner
+│  ├─ scan.py           # basic scan: runs the checks and scores them
+│  └─ advanced.py       # AdvancedScanner
+├─ reporting/
+│  └─ exporter.py       # PDF / HTML / JSON / TXT, raises ExportError
+└─ gui/                 # optional PyQt5 app
+   ├─ app.py            # `webaudit-gui` entry point
+   ├─ workers.py        # QThreads that call webaudit.core
+   ├─ main_window.py
+   ├─ themes.py
+   └─ components/
+tests/                  # pytest, network calls are faked
+```
 
-Requires Python 3.10+.
+## Development
 
 ```bash
 python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+pre-commit install
 
-pip install -r requirements.txt
-python main.py
+ruff check . && ruff format --check .
+mypy
+pytest --cov=webaudit
 ```
 
-## Project structure
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
-```
-main.py                      # entry point
-src/
-├─ core/                     # scanning logic, no GUI dependency
-│  ├─ status_checker.py      # availability, HTTP code, response time
-│  ├─ basic_scanner.py       # HTTPS, headers, directory listing, server banner
-│  └─ common_scanner.py      # advanced checks (CommonScanner)
-├─ controllers/              # Qt threads so scans don't block the UI
-│  ├─ basic_scan.py          # BasicScanThread: runs the basic scan + scoring
-│  └─ advanced_scan.py       # AdvancedScanThread: runs CommonScanner
-├─ gui/                      # PyQt5 window, widgets, theme
-│  ├─ main_window.py
-│  ├─ themes.py
-│  └─ components/
-└─ utils/
-   └─ report_generator.py    # PDF / HTML / JSON / TXT export
-tests/                       # pytest suite (network calls are faked)
-```
+## License
 
-## Testing
-
-```bash
-pip install -r requirements-dev.txt
-pytest
-```
-
-`tests/test_core.py` covers the scanning logic with `requests` faked, so no network access is needed. `tests/test_gui_smoke.py` checks that the GUI modules, scan threads and report exporter load and work; the test that builds the main window is skipped automatically when Qt cannot start (for example on a headless machine without the offscreen plugin).
+[MIT](LICENSE)

@@ -1,73 +1,75 @@
-from PyQt5.QtWidgets import *
 from PyQt5.QtCore import *
 from PyQt5.QtGui import *
+from PyQt5.QtWidgets import *
+
+
 class AdvancedScanPanel(QGroupBox):
     """Panel cho các tính năng quét nâng cao (phiên bản đơn giản)"""
-    
+
     scanBasicChecks = pyqtSignal(str)  # Signal để quét basic checks
     scanXSS = pyqtSignal(str)  # Signal để quét XSS
     scanOpenRedirect = pyqtSignal(str)  # Signal để quét Open Redirect
     scanDirectoryListing = pyqtSignal(str)  # Signal để quét Directory Listing
-    
+
     def __init__(self):
         super().__init__("🔍 QUÉT NÂNG CAO")
         self.init_ui()
         self.setup_connections()
-    
+
     def init_ui(self):
         """Khởi tạo giao diện đơn giản"""
         self.setObjectName("advancedScanPanel")
         self.setMaximumHeight(200)
-        
+
         # Main layout
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 15, 12, 12)
         layout.setSpacing(8)
-        
+
         # Description
         desc_label = QLabel("Thực hiện các kiểm tra bảo mật chuyên sâu")
         desc_label.setWordWrap(True)
         desc_label.setStyleSheet("font-size: 11px; color: #94a3b8; padding: 5px;")
         layout.addWidget(desc_label)
-        
+
         # Grid layout cho các nút
         grid_layout = QGridLayout()
         grid_layout.setSpacing(10)
-        
+
         # 1. Quét lỗi phổ biến
         self.common_vulns_btn = self.create_simple_button("🔄 Lỗi phổ biến", "#4CAF50")
         grid_layout.addWidget(self.common_vulns_btn, 0, 0)
-        
+
         # 2. Lỗi XSS cơ bản
         self.xss_btn = self.create_simple_button("🎯 XSS cơ bản", "#FF9800")
         grid_layout.addWidget(self.xss_btn, 0, 1)
-        
+
         # 3. Lỗi Open Redirect
         self.open_redirect_btn = self.create_simple_button("🔀 Open Redirect", "#2196F3")
         grid_layout.addWidget(self.open_redirect_btn, 1, 0)
-        
+
         # 4. Liệt kê thư mục
         self.dir_listing_btn = self.create_simple_button("📁 Directory Listing", "#9C27B0")
         grid_layout.addWidget(self.dir_listing_btn, 1, 1)
-        
+
         layout.addLayout(grid_layout)
-        
+
         # Progress indicator
         self.progress_label = QLabel("Nhập URL để bắt đầu quét")
         self.progress_label.setAlignment(Qt.AlignCenter)
         self.progress_label.setStyleSheet("font-size: 10px; color: #94a3b8; margin-top: 5px;")
         layout.addWidget(self.progress_label)
-        
+
         # Apply styles
         self.setStyleSheet(self.get_simple_styles())
-    
+
     def create_simple_button(self, text, color):
         """Tạo nút đơn giản"""
         button = QPushButton(text)
         button.setObjectName("simpleScanBtn")
         button.setMinimumHeight(40)
         button.setCursor(Qt.PointingHandCursor)
-        
+
         # Style đơn giản
         button.setStyleSheet(f"""
         QPushButton#simpleScanBtn {{
@@ -89,19 +91,19 @@ class AdvancedScanPanel(QGroupBox):
             color: #718096;
         }}
         """)
-        
+
         return button
-    
+
     def setup_connections(self):
         """Thiết lập kết nối signal/slot"""
         self.common_vulns_btn.clicked.connect(lambda: self.emit_scan_signal("common_vulns"))
         self.xss_btn.clicked.connect(lambda: self.emit_scan_signal("xss"))
         self.open_redirect_btn.clicked.connect(lambda: self.emit_scan_signal("open_redirect"))
         self.dir_listing_btn.clicked.connect(lambda: self.emit_scan_signal("directory"))
-    
+
     def emit_scan_signal(self, scan_type):
         """Phát signal dựa trên loại quét"""
-        if hasattr(self, 'current_url') and self.current_url:
+        if hasattr(self, "current_url") and self.current_url:
             if scan_type == "common_vulns":
                 self.scanBasicChecks.emit(self.current_url)
             elif scan_type == "xss":
@@ -110,35 +112,35 @@ class AdvancedScanPanel(QGroupBox):
                 self.scanOpenRedirect.emit(self.current_url)
             elif scan_type == "directory":
                 self.scanDirectoryListing.emit(self.current_url)
-    
+
     def set_current_url(self, url):
         """Thiết lập URL hiện tại cho các nút quét"""
         self.current_url = url
         enabled = bool(url and url.strip())
-        
+
         # Bật/tắt các nút dựa trên URL
         self.common_vulns_btn.setEnabled(enabled)
         self.xss_btn.setEnabled(enabled)
         self.open_redirect_btn.setEnabled(enabled)
         self.dir_listing_btn.setEnabled(enabled)
-        
+
         if enabled:
             self.progress_label.setText(f"URL: {url[:40]}...")
-    
+
     def set_scan_progress(self, scan_type, in_progress):
         """Cập nhật trạng thái quét"""
         buttons = {
             "common_vulns": self.common_vulns_btn,
             "xss": self.xss_btn,
             "open_redirect": self.open_redirect_btn,
-            "directory": self.dir_listing_btn
+            "directory": self.dir_listing_btn,
         }
-        
+
         if scan_type in buttons:
             button = buttons[scan_type]
             if in_progress:
                 button.setEnabled(False)
-                button.setText(f"⏳ Đang quét...")
+                button.setText("⏳ Đang quét...")
                 self.progress_label.setText(f"Đang quét {scan_type}...")
             else:
                 button.setEnabled(True)
@@ -147,35 +149,35 @@ class AdvancedScanPanel(QGroupBox):
                     "common_vulns": "🔄 Lỗi phổ biến",
                     "xss": "🎯 XSS cơ bản",
                     "open_redirect": "🔀 Open Redirect",
-                    "directory": "📁 Directory Listing"
+                    "directory": "📁 Directory Listing",
                 }
                 button.setText(text_map.get(scan_type, "Quét"))
                 self.progress_label.setText(f"Hoàn thành {scan_type}")
-    
+
     def update_scan_results(self, scan_type, results):
         """Cập nhật kết quả quét"""
         buttons = {
             "common_vulns": self.common_vulns_btn,
             "xss": self.xss_btn,
             "open_redirect": self.open_redirect_btn,
-            "directory": self.dir_listing_btn
+            "directory": self.dir_listing_btn,
         }
-        
+
         if scan_type in buttons:
             button = buttons[scan_type]
-            
+
             # Đếm số lỗi
             if scan_type == "common_vulns":
-                error_count = len(results.get('common_vulns', []))
+                error_count = len(results.get("common_vulns", []))
             elif scan_type == "xss":
-                error_count = len(results.get('xss_vulnerabilities', []))
+                error_count = len(results.get("xss_vulnerabilities", []))
             elif scan_type == "open_redirect":
-                error_count = len(results.get('open_redirects', []))
+                error_count = len(results.get("open_redirects", []))
             elif scan_type == "directory":
-                error_count = len(results.get('directory_listing', []))
+                error_count = len(results.get("directory_listing", []))
             else:
                 error_count = 0
-            
+
             # Hiển thị số lỗi trên nút
             if error_count > 0:
                 # Thêm badge số lỗi
@@ -183,33 +185,33 @@ class AdvancedScanPanel(QGroupBox):
                     "common_vulns": "🔄 Lỗi phổ biến",
                     "xss": "🎯 XSS cơ bản",
                     "open_redirect": "🔀 Open Redirect",
-                    "directory": "📁 Directory Listing"
+                    "directory": "📁 Directory Listing",
                 }
                 base_text = text_map.get(scan_type, "Quét")
                 button.setText(f"{base_text} ({error_count})")
-    
+
     def clear_results(self):
         """Xóa tất cả kết quả và reset panel"""
         self.progress_label.setText("Nhập URL để bắt đầu quét")
         self.current_url = None
-        
+
         # Reset tất cả buttons
         buttons = [
             self.common_vulns_btn,
             self.xss_btn,
             self.open_redirect_btn,
-            self.dir_listing_btn
+            self.dir_listing_btn,
         ]
-        
+
         for button in buttons:
             button.setEnabled(False)
-        
+
         # Reset text
         self.common_vulns_btn.setText("🔄 Lỗi phổ biến")
         self.xss_btn.setText("🎯 XSS cơ bản")
         self.open_redirect_btn.setText("🔀 Open Redirect")
         self.dir_listing_btn.setText("📁 Directory Listing")
-    
+
     def get_simple_styles(self):
         """Lấy stylesheet đơn giản"""
         return """
@@ -222,7 +224,7 @@ class AdvancedScanPanel(QGroupBox):
             font-weight: 600;
             margin-top: 5px;
         }
-        
+
         #advancedScanPanel::title {
             subcontrol-origin: margin;
             subcontrol-position: top center;

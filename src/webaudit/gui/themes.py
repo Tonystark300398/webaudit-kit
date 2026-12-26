@@ -1,5 +1,6 @@
 # gui/themes.py
 
+
 def get_security_theme():
     """Trả về stylesheet cho theme bảo mật"""
     return """
@@ -9,7 +10,7 @@ def get_security_theme():
             stop:0 #0c1e3e, stop:1 #152642);
         color: #e0f2fe;
     }
-    
+
     /* ===== HEADER WITH SECURITY ICONS ===== */
     QLabel#header {
         font-size: 22px;
@@ -24,7 +25,7 @@ def get_security_theme():
         text-transform: uppercase;
         letter-spacing: 1px;
     }
-    
+
     /* ===== INPUT PANEL - CYBER SECURITY STYLE ===== */
     QLabel#inputLabel {
         font-size: 13px;
@@ -34,7 +35,7 @@ def get_security_theme():
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }
-    
+
     QLineEdit#urlInput {
         padding: 10px 15px;
         font-size: 13px;
@@ -45,18 +46,18 @@ def get_security_theme():
         font-family: 'Consolas', 'Monospace';
         selection-background-color: #1565c0;
     }
-    
+
     QLineEdit#urlInput:focus {
         border-color: #00e5ff;
         box-shadow: 0 0 0 3px rgba(0, 229, 255, 0.2);
         background-color: #0d1b31;
     }
-    
+
     QLineEdit#urlInput::placeholder {
         color: #546e7a;
         font-style: italic;
     }
-    
+
     /* ===== SECURITY SCAN BUTTONS ===== */
     QPushButton#primaryButton {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -72,21 +73,21 @@ def get_security_theme():
         min-height: 36px;
         text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.8);
     }
-    
+
     QPushButton#primaryButton:hover {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
             stop:0 #00e676, stop:1 #00c853);
         border: 2px solid #69f0ae;
         box-shadow: 0px 0px 15px rgba(0, 230, 118, 0.6);
     }
-    
+
     QPushButton#primaryButton:pressed {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
             stop:0 #00b248, stop:1 #00a844);
         border: 2px solid #00c853;
         box-shadow: inset 0px 3px 5px rgba(0, 0, 0, 0.4);
     }
-    
+
     QPushButton#secondaryButton {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
             stop:0 #546e7a, stop:1 #455a64);
@@ -101,21 +102,21 @@ def get_security_theme():
         min-height: 36px;
         text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.8);
     }
-    
+
     QPushButton#secondaryButton:hover {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
             stop:0 #607d8b, stop:1 #546e7a);
         border: 2px solid #78909c;
         box-shadow: 0px 0px 10px rgba(96, 125, 139, 0.5);
     }
-    
+
     QPushButton#secondaryButton:pressed {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
             stop:0 #455a64, stop:1 #37474f);
         border: 2px solid #546e7a;
         box-shadow: inset 0px 3px 5px rgba(0, 0, 0, 0.4);
     }
-    
+
     /* ===== TAB WIDGET - SECURITY DASHBOARD ===== */
     QTabWidget::pane {
         border: 2px solid #1e3a5f;
@@ -123,7 +124,7 @@ def get_security_theme():
         border-radius: 10px;
         margin-top: 5px;
     }
-    
+
     QTabBar::tab {
         background-color: #1e3a5f;
         color: #90caf9;
@@ -136,7 +137,7 @@ def get_security_theme():
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }
-    
+
     QTabBar::tab:selected {
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
             stop:0 #1565c0, stop:1 #0d47a1);
@@ -144,12 +145,12 @@ def get_security_theme():
         border-bottom: 3px solid #00e5ff;
         font-weight: 700;
     }
-    
+
     QTabBar::tab:hover {
         background-color: #283593;
         color: #e3f2fd;
     }
-    
+
     /* ===== SECURITY GROUP BOXES ===== */
     QGroupBox {
         font-weight: bold;
@@ -161,7 +162,7 @@ def get_security_theme():
         padding-top: 15px;
         background-color: rgba(21, 38, 66, 0.8);
     }
-    
+
     QGroupBox::title {
         subcontrol-origin: margin;
         subcontrol-position: top center;
@@ -173,7 +174,7 @@ def get_security_theme():
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }
-    
+
     /* ===== SECURITY TABLES ===== */
     QTableWidget {
         background-color: #0a1429;
@@ -185,17 +186,17 @@ def get_security_theme():
         selection-background-color: #1565c0;
         selection-color: white;
     }
-    
+
     QTableWidget::item {
         padding: 8px;
         border-bottom: 1px solid #1e3a5f;
     }
-    
+
     QTableWidget::item:selected {
         background-color: #1565c0;
         color: white;
     }
-    
+
     QHeaderView::section {
         background-color: #1a237e;
         color: #bbdefb;
@@ -206,7 +207,7 @@ def get_security_theme():
         text-transform: uppercase;
         font-size: 11px;
     }
-    
+
     /* ===== SECURITY TEXT DISPLAYS ===== */
     QTextEdit, QPlainTextEdit {
         background-color: #0a1429;
@@ -218,7 +219,7 @@ def get_security_theme():
         padding: 10px;
         selection-background-color: #1565c0;
     }
-    
+
     /* ===== SECURITY STATUS BAR ===== */
     QStatusBar {
         background-color: #1a237e;
@@ -228,7 +229,7 @@ def get_security_theme():
         font-weight: 500;
         padding: 5px;
     }
-    
+
     /* ===== SECURITY CHECKBOXES ===== */
     QCheckBox {
         color: #e3f2fd;
@@ -237,7 +238,7 @@ def get_security_theme():
         spacing: 8px;
         padding: 4px;
     }
-    
+
     QCheckBox::indicator {
         width: 18px;
         height: 18px;
@@ -245,17 +246,17 @@ def get_security_theme():
         border-radius: 4px;
         background: #0d1b31;
     }
-    
+
     QCheckBox::indicator:checked {
         background-color: #00e676;
         border-color: #00e676;
         image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path fill="white" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>');
     }
-    
+
     QCheckBox::indicator:unchecked:hover {
         border-color: #4fc3f7;
     }
-    
+
     /* ===== SECURITY SCROLLBARS ===== */
     QScrollBar:vertical {
         background: #1e3a5f;
@@ -263,23 +264,23 @@ def get_security_theme():
         border-radius: 7px;
         border: 1px solid #0a1429;
     }
-    
+
     QScrollBar::handle:vertical {
         background: #2979ff;
         border-radius: 7px;
         min-height: 30px;
         border: 2px solid #1e3a5f;
     }
-    
+
     QScrollBar::handle:vertical:hover {
         background: #00b0ff;
     }
-    
+
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
         background: none;
         border: none;
     }
-    
+
     /* ===== MENU BAR - SECURITY THEME ===== */
     QMenuBar {
         background-color: #1a237e;
@@ -289,18 +290,18 @@ def get_security_theme():
         font-size: 11px;
         font-weight: 600;
     }
-    
+
     QMenuBar::item {
         padding: 8px 16px;
         border-radius: 4px;
         margin: 2px;
     }
-    
+
     QMenuBar::item:selected {
         background-color: #00e5ff;
         color: #0a1429;
     }
-    
+
     /* ===== TOOLTIPS - SECURITY STYLE ===== */
     QToolTip {
         background-color: #1a237e;
@@ -311,7 +312,7 @@ def get_security_theme():
         font-size: 11px;
         font-weight: 500;
     }
-    
+
     /* ===== LIST WIDGET - SECURITY ===== */
     QListWidget {
         background-color: #0a1429;
@@ -322,19 +323,19 @@ def get_security_theme():
         font-family: 'Consolas', 'Monospace';
         font-size: 11px;
     }
-    
+
     QListWidget::item {
         padding: 8px;
         border-radius: 4px;
         border-bottom: 1px solid #1e3a5f;
     }
-    
+
     QListWidget::item:selected {
         background-color: #1565c0;
         color: white;
         border: 1px solid #00e5ff;
     }
-    
+
     /* ===== OVERRIDE ALL LABELS FOR BETTER VISIBILITY ===== */
     QLabel {
         color: #e3f2fd !important;

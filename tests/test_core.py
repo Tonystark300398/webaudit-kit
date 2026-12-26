@@ -1,7 +1,9 @@
 """Unit tests for the scanning logic in src/core (no network: requests.get is faked)."""
+
 import requests
 
-from src.core import basic_scanner, status_checker
+from webaudit.core import checks as basic_scanner
+from webaudit.core import status as status_checker
 
 
 class FakeResponse:
@@ -17,13 +19,17 @@ def fake_get(response=None, exc=None):
         if exc is not None:
             raise exc
         return response if response is not None else FakeResponse(url=url)
+
     return _get
 
 
 # ---------- status_checker ----------
 
+
 def test_check_status_online(monkeypatch):
-    monkeypatch.setattr(requests, "get", fake_get(FakeResponse(url="https://example.com/", status_code=200)))
+    monkeypatch.setattr(
+        requests, "get", fake_get(FakeResponse(url="https://example.com/", status_code=200))
+    )
     result = status_checker.check_status("http://example.com")
     assert result["online"] is True
     assert result["http_code"] == 200
@@ -44,6 +50,7 @@ def test_check_status_connection_error(monkeypatch):
 
 
 # ---------- basic_scanner ----------
+
 
 def test_check_https_true_when_final_url_is_https(monkeypatch):
     monkeypatch.setattr(requests, "get", fake_get(FakeResponse(url="https://example.com/")))
@@ -100,4 +107,9 @@ def test_check_server_version(monkeypatch):
 
 def test_check_server_version_none_on_error(monkeypatch):
     monkeypatch.setattr(requests, "get", fake_get(exc=requests.exceptions.Timeout()))
+    assert basic_scanner.check_server_version("https://example.com") is None
+
+
+def test_check_server_version_none_when_header_missing(monkeypatch):
+    monkeypatch.setattr(requests, "get", fake_get(FakeResponse(headers={})))
     assert basic_scanner.check_server_version("https://example.com") is None
