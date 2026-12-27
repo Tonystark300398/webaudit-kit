@@ -28,11 +28,15 @@ PROFILES: list[tuple[str, ScanOptions]] = [
 # Shown next to the profile picker: what the profile sends and where to use it.
 PROFILE_NOTES: list[tuple[str, str]] = [
     ("safe", "Reads only: a few GET requests and TLS handshakes. Fine for production."),
-    ("safe", "Reads only: crawls pages and requests sensitive paths. Fine for production."),
+    (
+        "safe",
+        "Reads only: crawls pages, requests sensitive paths and a wordlist of common files. "
+        "Fine for production.",
+    ),
     (
         "active",
-        "Sends attack-like strings to parameters. POST forms only if enabled in Settings. "
-        "Prefer a test system.",
+        "Sends attack-like strings to parameters and one WAF test request. POST forms only if "
+        "enabled in Settings. Prefer a test system.",
     ),
     ("active", "Requests sensitive files, sends OPTIONS and a CORS test origin."),
     ("active", "Sends XSS test strings to parameters (POST forms only if enabled)."),
@@ -56,6 +60,13 @@ def build_options(preset: ScanOptions, settings: ScanOptions) -> ScanOptions:
         template_dirs=list(settings.template_dirs),
         auth_headers=dict(settings.auth_headers),
         auth_cookies=dict(settings.auth_cookies),
+        recon=settings.recon,
+        waf_probe=preset.waf_probe or settings.waf_probe,
+        discovery=preset.discovery,
+        wordlist=settings.wordlist,
+        extensions=list(settings.extensions),
+        max_words=settings.max_words,
+        evidence=settings.evidence,
     )
 
 

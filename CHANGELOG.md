@@ -4,6 +4,32 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-27
+
+### Added
+- **Technology fingerprinting.** One request to the start page names the web server,
+  language, framework, CMS and JavaScript libraries (headers, cookies, meta generator,
+  page markup and script URLs), with versions when exposed. jQuery, jQuery UI, Bootstrap,
+  AngularJS, Lodash, Moment.js and Handlebars versions are checked against published
+  vulnerabilities and reported as *Vulnerable JavaScript library* (Medium, OWASP A03).
+- **WAF / CDN detection** from headers, cookies and block pages (Cloudflare, Imperva,
+  Akamai, CloudFront, AWS WAF, Azure Front Door, Fastly, F5, FortiWeb, Barracuda,
+  ModSecurity, Sucuri). `--waf-probe` (on in `full`) sends one inert attack-like request
+  and reports whether it was blocked.
+- **Content discovery** (on in `standard` and `full`): about 100 built-in paths or
+  `--wordlist`, `--extensions`, `--max-words`. Soft-404 pages are learnt from two random
+  paths and filtered. Backups, dumps, VCS folders, logs and admin tools are rated; open
+  directory listings are reported as *Directory listing enabled*.
+- **Request/response evidence** for every finding (redacted credentials, first 2 KB of the
+  body), shown in the app's finding details and in HTML reports; `--no-evidence` turns it off.
+- **Executive summary** in HTML, PDF and TXT reports: overall risk, one-sentence headline,
+  top five issues with fixes.
+- **CSV export** (`-f csv`), one row per finding.
+- **Webhook notifications** (`--notify-webhook`, `--notify-on always|findings|new`) for
+  Slack, Discord, Teams or any JSON endpoint.
+- Desktop app: **Recon** page (technologies, known issues, WAF / CDN, discovered paths) and
+  settings for recon, WAF probe, wordlist, extensions and evidence.
+
 ## [2.5.0] - 2026-12-27
 
 ### Added

@@ -15,6 +15,7 @@ import ipaddress
 import logging
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -31,6 +32,56 @@ log = logging.getLogger(__name__)
 USER_AGENT = f"webaudit-kit/{__version__} (+https://github.com/Tonystark300398/webaudit-kit)"
 DEFAULT_HEADERS = {"User-Agent": USER_AGENT}
 DEFAULT_TIMEOUT = 10.0
+MAX_EXCHANGES = 2000  # request/response pairs kept per scan as evidence
+EXCHANGE_BODY = 2048  # characters of each response body kept
+_SECRET_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+    "x-auth-token",
+    "x-csrf-token",
+}
+_TEXTUAL = ("text/", "json", "xml", "javascript", "x-www-form-urlencoded")
+
+
+def redact_headers(headers: Mapping[str, str], extra: Iterable[str] = ()) -> dict[str, str]:
+    """Copy ``headers`` with credentials replaced by ``[redacted]``."""
+    secret = _SECRET_HEADERS | {h.lower() for h in extra}
+    return {k: ("[redacted]" if k.lower() in secret else str(v)) for k, v in headers.items()}
+
+
+def exchange_record(
+    response: requests.Response, streamed: bool = False, extra_secret: Iterable[str] = ()
+) -> dict[str, Any]:
+    """A redacted, size-limited copy of one request and its response, for evidence."""
+    request = response.request
+    content_type = response.headers.get("Content-Type", "")
+    body = ""
+    if not streamed and any(t in content_type for t in _TEXTUAL):
+        try:
+            body = response.text[:EXCHANGE_BODY]
+        except Exception:
+            body = ""
+    request_body = getattr(request, "body", None) if request is not None else None
+    if isinstance(request_body, bytes):
+        request_body = request_body.decode("utf-8", errors="replace")
+    return {
+        "request": {
+            "method": getattr(request, "method", "GET") or "GET",
+            "url": getattr(request, "url", response.url) or response.url,
+            "headers": redact_headers(getattr(request, "headers", {}) or {}, extra_secret),
+            "body": (request_body or "")[:EXCHANGE_BODY],
+        },
+        "response": {
+            "status": response.status_code,
+            "reason": response.reason or "",
+            "headers": redact_headers(response.headers, extra_secret),
+            "body": body,
+            "truncated": bool(body) and len(response.content or b"") > EXCHANGE_BODY,
+        },
+    }
 
 
 def _base_host(url_or_host: str) -> str:
@@ -94,6 +145,9 @@ class Controls:
     cancel: threading.Event | None = None
     max_backoff: float = 30.0
     requests_sent: int = 0
+    capture: bool = True  # keep request/response pairs as evidence
+    secret_headers: tuple[str, ...] = ()  # extra header names to redact
+    exchanges: OrderedDict[str, dict[str, Any]] = field(default_factory=OrderedDict, repr=False)
     backoff: float = 0.0
     _next_at: float = 0.0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -140,8 +194,35 @@ class Controls:
         elif self.backoff:
             self.backoff = self.backoff / 2 if self.backoff > 0.5 else 0.0
 
+    def record(self, url: str, response: requests.Response, streamed: bool = False) -> None:
+        """Keep a redacted copy of this exchange, keyed by requested and final URL."""
+        if not self.capture:
+            return
+        try:
+            record = exchange_record(response, streamed, self.secret_headers)
+        except Exception as exc:
+            log.debug("could not record exchange for %s: %s", url, exc)
+            return
+        with self._lock:
+            for key in dict.fromkeys((url, response.url or url)):
+                self.exchanges[key] = record
+                self.exchanges.move_to_end(key)
+            while len(self.exchanges) > MAX_EXCHANGES:
+                self.exchanges.popitem(last=False)
+
 
 _CONTROLS: ContextVar[Controls | None] = ContextVar("webaudit_controls", default=None)
+
+
+def note_body(url: str, body: str) -> None:
+    """Add the body of a streamed response, read later by the caller, to its evidence record."""
+    controls = _CONTROLS.get()
+    if controls is None:
+        return
+    record = controls.exchanges.get(url)
+    if record is not None and not record["response"]["body"]:
+        record["response"]["body"] = body[:EXCHANGE_BODY]
+        record["response"]["truncated"] = len(body) > EXCHANGE_BODY
 
 
 @contextmanager
@@ -165,6 +246,7 @@ def _send(send: Any, method: str, url: str, **kwargs: Any) -> requests.Response:
     response = send(method, url, **kwargs)
     if controls is not None:
         controls.after(response)
+        controls.record(url, response, streamed=bool(kwargs.get("stream")))
     return response
 
 

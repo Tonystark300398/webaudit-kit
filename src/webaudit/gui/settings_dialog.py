@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from webaudit.core.discovery import load_wordlist
 from webaudit.core.http import parse_cookies, parse_headers
 from webaudit.core.runner import ScanOptions
 from webaudit.core.templates import TemplateError, load_templates
@@ -89,6 +90,39 @@ class SettingsDialog(QDialog):
         crawl.addRow("", self.render_js)
         layout.addWidget(crawl_box)
 
+        recon_box = QGroupBox("Recon and content discovery")
+        recon = QFormLayout(recon_box)
+        self.recon = QCheckBox("Fingerprint technologies, outdated libraries and WAF / CDN")
+        self.recon.setChecked(settings.recon)
+        self.waf_probe = QCheckBox(
+            "Send one inert attack-like request to test the WAF (always in Full)"
+        )
+        self.waf_probe.setChecked(settings.waf_probe)
+        self.wordlist = QLineEdit(settings.wordlist)
+        self.wordlist.setPlaceholderText("Built-in list (about 100 paths); or choose a file")
+        wl_browse = QPushButton("Browse...")
+        wl_browse.setObjectName("Ghost")
+        wl_browse.clicked.connect(self._browse_wordlist)
+        wl_row = QHBoxLayout()
+        wl_row.addWidget(self.wordlist, 1)
+        wl_row.addWidget(wl_browse)
+        self.extensions = QLineEdit(", ".join(settings.extensions))
+        self.extensions.setPlaceholderText("Optional, e.g. php, bak")
+        self.max_words = QSpinBox()
+        self.max_words.setRange(1, 50_000)
+        self.max_words.setValue(settings.max_words)
+        self.evidence = QCheckBox(
+            "Keep request / response evidence for findings (credentials redacted)"
+        )
+        self.evidence.setChecked(settings.evidence)
+        recon.addRow("", self.recon)
+        recon.addRow("", self.waf_probe)
+        recon.addRow("Discovery wordlist", wl_row)
+        recon.addRow("Extensions", self.extensions)
+        recon.addRow("Maximum words", self.max_words)
+        recon.addRow("", self.evidence)
+        layout.addWidget(recon_box)
+
         tpl_box = QGroupBox("Detection templates")
         tpl = QHBoxLayout(tpl_box)
         self.template_dir = QLineEdit(settings.template_dirs[0] if settings.template_dirs else "")
@@ -134,6 +168,13 @@ class SettingsDialog(QDialog):
         if folder:
             self.template_dir.setText(folder)
 
+    def _browse_wordlist(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose a wordlist", "", "Text files (*.txt);;All files (*)"
+        )
+        if path:
+            self.wordlist.setText(path)
+
     def _accept(self) -> None:
         try:
             headers = parse_headers(self.headers.toPlainText().splitlines())
@@ -142,7 +183,11 @@ class SettingsDialog(QDialog):
             if folder:
                 load_templates([folder], include_builtin=False)
             scope = [h.strip() for h in self.scope.text().replace(";", ",").split(",") if h.strip()]
-        except (ValueError, TemplateError) as exc:
+            wordlist = self.wordlist.text().strip()
+            if wordlist and not load_wordlist(wordlist):
+                raise ValueError(f"The wordlist {wordlist} has no entries.")
+            extensions = [x.strip() for x in self.extensions.text().split(",") if x.strip()]
+        except (ValueError, TemplateError, OSError) as exc:
             QMessageBox.warning(self, "Invalid settings", str(exc))
             return
         self._settings = replace(
@@ -158,6 +203,12 @@ class SettingsDialog(QDialog):
             scope=scope,
             allow_form_submission=self.forms.isChecked(),
             render_js=self.render_js.isChecked(),
+            recon=self.recon.isChecked(),
+            waf_probe=self.waf_probe.isChecked(),
+            wordlist=wordlist,
+            extensions=extensions,
+            max_words=self.max_words.value(),
+            evidence=self.evidence.isChecked(),
         )
         self.accept()
 

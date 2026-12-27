@@ -66,3 +66,18 @@ comments were never detected because BeautifulSoup removes `<!--` from comment t
 - No comparison with another scanner was made in this run.
 - The `full` profile with form submission was used only because the target is a local,
   disposable test app.
+
+## 2.6.0 re-run: recon, content discovery and evidence
+
+Same Juice Shop 20.5.0 build, localhost only, `--scope 127.0.0.1 --rate 25 --no-tls`, no browser rendering.
+
+| Run | Requests | Score | New in this version |
+|---|---|---|---|
+| `-p standard` | 160 | 45 | Angular detected; content discovery found `/ftp/` (listing), `/metrics`, `/api-docs/`, `/.well-known/security.txt` out of 106 paths; Juice Shop answers 200 for unknown paths and those were filtered |
+| `-p full` | 214 | 37 | WAF test request answered normally (no WAF), reported as Info |
+
+Every finding in both runs carried its request and response as evidence.
+
+What this run changed in the code: Angular apps are recognised by their `<app-root>` element; `ftp/`, `pub/`, `metrics`, `api-docs/`, `export/` and `dump/` joined the built-in wordlist; open directory listings found by discovery are reported as *Directory listing enabled* (Medium) instead of a generic hit.
+
+Not detected: library versions (Juice Shop bundles its JavaScript without version numbers in file names).
