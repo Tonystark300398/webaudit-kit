@@ -12,7 +12,7 @@ from typing import Any
 from webaudit import __version__
 
 DISCLAIMER = "Only scan sites you own or have written permission to test."
-FORMATS = ("text", "json", "html", "pdf", "txt", "sarif")
+FORMATS = ("text", "json", "html", "pdf", "txt", "sarif", "csv")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -118,6 +118,36 @@ def _build_parser() -> argparse.ArgumentParser:
         help="also load templates from this folder (repeatable; implies --templates)",
     )
 
+    recon = scan.add_argument_group("recon and content discovery")
+    recon.add_argument(
+        "--no-recon",
+        action="store_true",
+        help="skip technology / outdated-library / WAF fingerprinting",
+    )
+    recon.add_argument(
+        "--waf-probe",
+        action="store_true",
+        help="send one inert attack-like request to see if a WAF blocks it (on in full)",
+    )
+    recon.add_argument(
+        "--discovery",
+        action="store_true",
+        help="look for unlinked files and folders (on in standard/full)",
+    )
+    recon.add_argument("--no-discovery", action="store_true", help="turn content discovery off")
+    recon.add_argument(
+        "--wordlist", metavar="FILE", help="wordlist for discovery (one path per line)"
+    )
+    recon.add_argument(
+        "--extensions",
+        default="",
+        metavar="LIST",
+        help="comma-separated extensions to try on each word, e.g. php,bak",
+    )
+    recon.add_argument(
+        "--max-words", type=int, default=5000, help="maximum discovery requests (default 5000)"
+    )
+
     checks = scan.add_argument_group("other checks")
     checks.add_argument("--no-tls", action="store_true", help="skip the TLS checks")
     checks.add_argument("--no-cookies", action="store_true", help="skip the cookie checks")
@@ -127,6 +157,22 @@ def _build_parser() -> argparse.ArgumentParser:
         "-f", "--format", choices=FORMATS, default="text", help="text prints a summary"
     )
     out.add_argument("-o", "--output", help="write the report to this file")
+    out.add_argument(
+        "--no-evidence",
+        action="store_true",
+        help="do not keep request/response pairs as evidence in the report",
+    )
+    out.add_argument(
+        "--notify-webhook",
+        metavar="URL",
+        help="post a summary to a Slack / Discord / Teams / JSON webhook when the scan ends",
+    )
+    out.add_argument(
+        "--notify-on",
+        choices=("always", "findings", "new"),
+        default="findings",
+        help="when to post: always, when there are findings, or only new ones vs --baseline",
+    )
     out.add_argument(
         "--baseline",
         metavar="REPORT.json",
@@ -189,6 +235,19 @@ def _print_summary(result: dict[str, Any]) -> None:
         print(f"Pages crawled:  {len(pages)}")
     if result.get("templates_run"):
         print(f"Templates run:  {result['templates_run']}")
+    recon = result.get("recon") or {}
+    if recon.get("technologies"):
+        techs = ", ".join(f"{t['name']} {t['version']}".strip() for t in recon["technologies"][:8])
+        print(f"Technologies:   {techs}")
+    waf = (recon.get("waf") or {}).get("detected") or []
+    if recon:
+        print(f"WAF / CDN:      {', '.join(w['product'] for w in waf) or 'none seen'}")
+    discovery = result.get("discovery") or {}
+    if discovery:
+        print(
+            f"Discovery:      {len(discovery.get('hits') or [])} path(s) found "
+            f"from {discovery.get('words_tried', 0)} tried"
+        )
     print(f"Risk score:     {result['score']}/100")
     if result.get("requests_sent"):
         rate = result.get("rate_limit")
@@ -235,6 +294,19 @@ def _options(args: argparse.Namespace) -> Any:
         raise ValueError("--rate must be 0 (unlimited) or more")
     options.rate = args.rate or None
     options.scope = list(args.scope)
+    options.recon = not args.no_recon
+    options.waf_probe = options.waf_probe or args.waf_probe
+    options.discovery = (options.discovery or args.discovery or bool(args.wordlist)) and not (
+        args.no_discovery
+    )
+    options.wordlist = args.wordlist or ""
+    options.extensions = [e.strip() for e in args.extensions.split(",") if e.strip()]
+    if args.max_words < 1:
+        raise ValueError("--max-words must be at least 1")
+    options.max_words = args.max_words
+    options.evidence = not args.no_evidence
+    if args.notify_on == "new" and not args.baseline:
+        raise ValueError("--notify-on new needs --baseline")
     return options
 
 
@@ -313,6 +385,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return 1
         print(f"Report written: {args.output}", file=sys.stderr)
 
+    if args.notify_webhook:
+        _notify(args, result, findings)
+
     if old is not None:
         new_ids = set(result["baseline"]["new"])
         print(
@@ -330,6 +405,25 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         if any(f.severity.rank <= threshold for f in counted):
             return 3
     return 0
+
+
+def _notify(args: argparse.Namespace, result: dict[str, Any], findings: list[Any]) -> None:
+    from webaudit.core.notify import NotifyError, build_message, send_webhook
+    from webaudit.core.scoring import fingerprint
+
+    listed = findings
+    if args.notify_on == "new":
+        new_ids = set((result.get("baseline") or {}).get("new") or [])
+        listed = [f for f in findings if fingerprint(f) in new_ids]
+    if args.notify_on != "always" and not listed:
+        return
+    try:
+        send_webhook(
+            args.notify_webhook, build_message(result, listed, new_only=args.notify_on == "new")
+        )
+        print("Webhook notified.", file=sys.stderr)
+    except NotifyError as exc:
+        print(f"Warning: {exc}", file=sys.stderr)
 
 
 def _cmd_templates(args: argparse.Namespace) -> int:

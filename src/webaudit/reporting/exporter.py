@@ -21,7 +21,7 @@ from webaudit.core.scoring import fingerprint
 
 log = logging.getLogger(__name__)
 
-SUPPORTED_FORMATS = ("pdf", "html", "json", "txt", "sarif")
+SUPPORTED_FORMATS = ("pdf", "html", "json", "txt", "sarif", "csv")
 
 SEVERITY_COLORS = {
     Severity.HIGH: "#e5484d",
@@ -33,6 +33,33 @@ SEVERITY_COLORS = {
 
 class ExportError(Exception):
     """Raised when a report cannot be written."""
+
+
+def _exchange_text(exchange: dict[str, Any]) -> tuple[str, str]:
+    req, resp = exchange["request"], exchange["response"]
+    request = f"{req['method']} {req['url']}\n" + "".join(
+        f"{k}: {v}\n" for k, v in (req.get("headers") or {}).items()
+    )
+    if req.get("body"):
+        request += "\n" + str(req["body"])
+    response = f"HTTP {resp['status']} {resp.get('reason', '')}\n" + "".join(
+        f"{k}: {v}\n" for k, v in (resp.get("headers") or {}).items()
+    )
+    if resp.get("body"):
+        response += (
+            "\n" + str(resp["body"]) + ("\n[... truncated]" if resp.get("truncated") else "")
+        )
+    return request, response
+
+
+def _exchange_html(exchange: dict[str, Any] | None) -> str:
+    if not exchange:
+        return ""
+    request, response = _exchange_text(exchange)
+    return (
+        '<details class="http"><summary>Request / response evidence</summary>'
+        f"<pre>{html.escape(request)}</pre><pre>{html.escape(response)}</pre></details>"
+    )
 
 
 def _now() -> str:
@@ -48,6 +75,60 @@ def score_label(score: float) -> str:
     if score >= 50:
         return "Fair"
     return "Poor"
+
+
+def executive_summary(findings: list[Finding], result: dict[str, Any]) -> dict[str, Any]:
+    """A plain-language overview for non-technical readers: risk level, headline, top risks."""
+    counts = severity_counts(findings)
+    if counts[Severity.HIGH]:
+        level = "High"
+    elif counts[Severity.MEDIUM]:
+        level = "Medium"
+    elif counts[Severity.LOW]:
+        level = "Low"
+    else:
+        level = "Minimal"
+    serious = counts[Severity.HIGH] + counts[Severity.MEDIUM]
+    target = result.get("url", "the target")
+    if serious:
+        headline = (
+            f"{serious} issue(s) on {target} need attention: {counts[Severity.HIGH]} high and "
+            f"{counts[Severity.MEDIUM]} medium severity."
+        )
+    elif findings:
+        headline = f"No high or medium severity issues were found on {target}; only minor ones."
+    else:
+        headline = f"No issues were found on {target} by the checks that ran."
+    top: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for finding in findings:
+        if finding.severity is Severity.INFO or finding.title in seen:
+            continue
+        seen.add(finding.title)
+        top.append(
+            {
+                "severity": finding.severity.value,
+                "title": finding.title,
+                "fix": finding.recommendation,
+            }
+        )
+        if len(top) == 5:
+            break
+    return {"risk_level": level, "headline": headline, "top_risks": top}
+
+
+CSV_COLUMNS = (
+    "severity",
+    "title",
+    "owasp",
+    "category",
+    "location",
+    "description",
+    "recommendation",
+    "evidence",
+    "rule_id",
+    "fingerprint",
+)
 
 
 class ReportExporter:
@@ -70,6 +151,7 @@ class ReportExporter:
             "json": self.export_json,
             "txt": self.export_text,
             "sarif": self.export_sarif,
+            "csv": self.export_csv,
         }
         if file_type not in exporters:
             raise ExportError(f"Unsupported report format: {file_type}")
@@ -101,6 +183,12 @@ class ReportExporter:
             "templates_run": r.get("templates_run", 0),
             "tls_protocol": (r.get("tls") or {}).get("protocol"),
             "authenticated": bool(r.get("authenticated")),
+            "executive": executive_summary(self.findings, r),
+            "technologies": (r.get("recon") or {}).get("technologies") or [],
+            "waf": [
+                w.get("product")
+                for w in ((r.get("recon") or {}).get("waf") or {}).get("detected") or []
+            ],
             "findings": {level.value: counts[level] for level in Severity},
             "owasp": {
                 row.category.id: {
@@ -134,6 +222,31 @@ class ReportExporter:
             json.dumps(payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
         )
 
+    # ------------------------------------------------------------------ CSV
+
+    def export_csv(self, file_path: str) -> None:
+        """One row per finding, for spreadsheets and ticket imports (UTF-8 with BOM for Excel)."""
+        import csv
+
+        with open(file_path, "w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(CSV_COLUMNS)
+            for f in self.findings:
+                writer.writerow(
+                    [
+                        f.severity.value,
+                        f.title,
+                        owasp.BY_CODE[f.owasp].label if f.owasp else "",
+                        f.category,
+                        f.location,
+                        f.description,
+                        f.recommendation,
+                        " | ".join(f.evidence),
+                        f.rule,
+                        fingerprint(f),
+                    ]
+                )
+
     # ------------------------------------------------------------------ TXT
 
     def export_text(self, file_path: str) -> None:
@@ -147,6 +260,15 @@ class ReportExporter:
             f"HTTP status    : {s['http_status']}  ({s['response_time_ms']} ms)",
             f"HTTPS          : {'yes' if s['https'] else 'no'}",
             f"Server         : {s['server']}",
+            "",
+            "EXECUTIVE SUMMARY",
+            "-" * 72,
+            f"  Overall risk : {s['executive']['risk_level']}",
+            f"  {s['executive']['headline']}",
+            *(
+                f"  - [{t['severity']}] {t['title']}" + (f" -> {t['fix']}" if t["fix"] else "")
+                for t in s["executive"]["top_risks"]
+            ),
             "",
             "FINDINGS BY SEVERITY",
             "-" * 72,
@@ -186,6 +308,17 @@ class ReportExporter:
             lines += [
                 f"  {c.get('name')}: {', '.join(c.get('issues') or []) or 'ok'}" for c in cookies
             ]
+        if s["technologies"] or s["waf"]:
+            lines += ["", "TECHNOLOGIES", "-" * 72]
+            lines += [
+                f"  {t['name']} {t['version']}".rstrip() + f"  ({t['category']}, {t['source']})"
+                for t in s["technologies"]
+            ]
+            lines.append(f"  WAF / CDN: {', '.join(s['waf']) or 'none seen'}")
+        hits = (self.scan_results.get("discovery") or {}).get("hits") or []
+        if hits:
+            lines += ["", f"CONTENT DISCOVERY ({len(hits)} found)", "-" * 72]
+            lines += [f"  [{h.get('status')}] {h.get('path')}  {h.get('reason')}" for h in hits]
         pages = (self.scan_results.get("crawl") or {}).get("pages") or []
         if pages:
             lines += ["", f"SITE MAP ({len(pages)} pages)", "-" * 72]
@@ -203,6 +336,12 @@ class ReportExporter:
             if f.recommendation:
                 lines.append(f"     Recommendation: {f.recommendation}")
             lines += [f"     Evidence      : {e}" for e in f.evidence]
+            if f.exchange:
+                req, resp = f.exchange["request"], f.exchange["response"]
+                lines.append(
+                    f"     Request       : {req['method']} {req['url']} -> "
+                    f"HTTP {resp['status']} {resp['reason']}"
+                )
             lines.append("")
         lines += ["-" * 72, f"Generated by webaudit-kit {__version__}. Authorised testing only."]
         Path(file_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -291,11 +430,61 @@ class ReportExporter:
                     if f.evidence
                     else ""
                 )
+                + _exchange_html(f.exchange)
                 + "</td></tr>"
                 for f in self.findings
             )
             or '<tr><td colspan="4" class="muted">No findings.</td></tr>'
         )
+
+        ex = s["executive"]
+        exec_html = (
+            f'<h2>Executive summary</h2><div class="panel"><div><span class="muted">OVERALL RISK</span> '
+            f'<b class="risk risk-{e(ex["risk_level"].lower())}">{e(ex["risk_level"])}</b></div>'
+            f"<p>{e(ex['headline'])}</p>"
+            + (
+                "<ol>"
+                + "".join(
+                    f"<li>{chip(Severity(t['severity']))} {e(t['title'])}"
+                    + (f"<div class=fix>{e(t['fix'])}</div>" if t["fix"] else "")
+                    + "</li>"
+                    for t in ex["top_risks"]
+                )
+                + "</ol>"
+                if ex["top_risks"]
+                else ""
+            )
+            + "</div>"
+        )
+        recon_html = ""
+        if s["technologies"] or s["waf"]:
+            rows = "".join(
+                f"<tr><td>{e(t['name'])}</td><td class=mono>{e(t['version'] or '-')}</td>"
+                f"<td>{e(t['category'])}</td><td class=muted>{e(t['source'])}</td></tr>"
+                for t in s["technologies"]
+            )
+            recon_html = (
+                f"<h2>Technologies</h2><p class=muted>WAF / CDN: {e(', '.join(s['waf']) or 'none seen')}</p>"
+                "<table><thead><tr><th>Technology</th><th>Version</th><th>Category</th>"
+                f"<th>Seen in</th></tr></thead><tbody>{rows}</tbody></table>"
+            )
+        discovery = self.scan_results.get("discovery") or {}
+        discovery_html = ""
+        if discovery:
+            rows = (
+                "".join(
+                    f"<tr><td>{e(str(h.get('status')))}</td><td class=mono>{e(str(h.get('path')))}</td>"
+                    f"<td>{e(str(h.get('severity')))}</td><td>{e(str(h.get('reason')))}</td></tr>"
+                    for h in discovery.get("hits") or []
+                )
+                or '<tr><td colspan="4" class="muted">Nothing found.</td></tr>'
+            )
+            discovery_html = (
+                f"<h2>Content discovery</h2><p class=muted>{discovery.get('words_tried', 0)} paths "
+                f"tried from the {e(str(discovery.get('wordlist', 'built-in')))} wordlist.</p>"
+                "<table><thead><tr><th>Status</th><th>Path</th><th>Severity</th><th>Why</th></tr>"
+                f"</thead><tbody>{rows}</tbody></table>"
+            )
 
         owasp_rows = "".join(
             f"<tr><td><b>{e(row.category.code)}</b> {e(row.category.name)}</td>"
@@ -329,6 +518,9 @@ class ReportExporter:
  .mono {{ font-family:Consolas,"Cascadia Mono",monospace; font-size:12.5px; word-break:break-all; }}
  .muted {{ color:var(--muted); font-size:12px; }} .fix {{ margin-top:6px; color:#b7f5ea; }} .ev {{ margin:6px 0 0; padding-left:18px; color:var(--muted); }}
  .ok {{ color:#46c37b; }} .bad {{ color:#e5484d; }}
+ details.http {{ margin-top:8px; }} details.http summary {{ cursor:pointer; color:var(--accent); font-size:12px; }}
+ details.http pre {{ background:#0b1017; border:1px solid var(--line); border-radius:6px; padding:10px; white-space:pre-wrap; word-break:break-all; font-size:12px; max-height:320px; overflow:auto; }}
+ .risk {{ padding:2px 10px; border-radius:999px; color:#0b0f14; }} .risk-high {{ background:#e5484d; }} .risk-medium {{ background:#f5a524; }} .risk-low {{ background:#3b82f6; }} .risk-minimal {{ background:#46c37b; }}
  footer {{ padding:20px 40px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); }}
 </style></head><body>
 <header><div><div class="brand">WEBAUDIT-KIT</div><h1>Security assessment report</h1></div>
@@ -348,13 +540,14 @@ class ReportExporter:
   <div class="counts">{counts}</div>
  </div>
 </div>
+{exec_html}
 <h2>OWASP Top 10:{owasp.EDITION}</h2>
 <table><thead><tr><th>Category</th><th>Findings</th><th>Worst</th><th>What webaudit-kit checks</th></tr></thead><tbody>{owasp_rows}</tbody></table>
 <h2>Findings</h2>
 <table><thead><tr><th>Severity</th><th>Issue</th><th>Location</th><th>Details</th></tr></thead><tbody>{finding_rows}</tbody></table>
 <h2>Security headers</h2>
 <table><thead><tr><th>Header</th><th>Status</th><th>Value</th></tr></thead><tbody>{header_rows}</tbody></table>
-{tls_html}{cookie_html}{sitemap_html}
+{recon_html}{discovery_html}{tls_html}{cookie_html}{sitemap_html}
 </main>
 <footer>Generated by webaudit-kit {__version__}. Results are indicative; confirm findings manually. Test only systems you are authorised to assess.</footer>
 </body></html>
@@ -430,7 +623,21 @@ class ReportExporter:
                 ]
             )
         )
-        story += [overview, Paragraph("Findings", h2)]
+        ex = s["executive"]
+        story += [
+            overview,
+            Paragraph("Executive summary", h2),
+            Paragraph(f"<b>Overall risk: {e(ex['risk_level'])}</b>. {e(ex['headline'])}", body),
+        ]
+        for i, risk in enumerate(ex["top_risks"], 1):
+            story.append(
+                Paragraph(
+                    f"{i}. [{e(risk['severity'])}] {e(risk['title'])}"
+                    + (f" &mdash; {e(risk['fix'])}" if risk["fix"] else ""),
+                    body,
+                )
+            )
+        story.append(Paragraph("Findings", h2))
 
         rows: list[list[Any]] = [["Severity", "Issue", "Details"]]
         for f in self.findings:

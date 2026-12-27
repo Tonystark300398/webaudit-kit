@@ -43,6 +43,7 @@ class Finding:
     evidence: list[str] = field(default_factory=list)
     rule_id: str = ""
     owasp: str = ""  # OWASP Top 10:2025 category code, "A01".."A10"
+    exchange: dict[str, Any] | None = field(default=None, compare=False)  # request/response proof
 
     @property
     def rule(self) -> str:
@@ -656,6 +657,133 @@ def _template_findings(hits: list[Mapping[str, Any]]) -> list[Finding]:
     ]
 
 
+_LEVELS = {
+    "High": Severity.HIGH,
+    "Medium": Severity.MEDIUM,
+    "Low": Severity.LOW,
+    "Info": Severity.INFO,
+}
+
+
+def _recon_findings(recon: Mapping[str, Any]) -> list[Finding]:
+    url = str(recon.get("url", ""))
+    findings: list[Finding] = []
+    for item in recon.get("outdated") or []:
+        findings.append(
+            Finding(
+                Severity.MEDIUM,
+                f"Vulnerable JavaScript library: {item.get('name')} {item.get('version')}",
+                "Components",
+                url,
+                _sentences(
+                    f"{item.get('name')} {item.get('version')} is affected by "
+                    f"{item.get('advisory')} ({item.get('summary')})"
+                ),
+                f"Upgrade {item.get('name')} to {item.get('fixed_in')} or later.",
+                [f"advisory: {item.get('advisory')}", f"fixed in: {item.get('fixed_in')}"],
+                rule_id=f"WA-lib-{str(item.get('name')).lower().replace(' ', '-')}-"
+                f"{str(item.get('advisory')).lower()}",
+                owasp="A03",
+            )
+        )
+    waf = recon.get("waf") or {}
+    for item in waf.get("detected") or []:
+        findings.append(
+            Finding(
+                Severity.INFO,
+                f"WAF / CDN detected: {item.get('product')}",
+                "Recon",
+                url,
+                _sentences(
+                    f"Responses show signs of {item.get('product')} ({item.get('type')})",
+                    "Scan results may be filtered by it, and some requests may be blocked",
+                ),
+                "No action needed. Test from an allow-listed address for complete results.",
+                [f"evidence: {item.get('evidence')}"],
+                rule_id="WA-recon-waf",
+                owasp="A02",
+            )
+        )
+    probe = waf.get("probe") or {}
+    if probe and not probe.get("blocked"):
+        findings.append(
+            Finding(
+                Severity.INFO,
+                "Attack-like request was not blocked",
+                "Recon",
+                str(probe.get("url", url)),
+                "A request carrying inert XSS, SQL injection and path traversal strings was "
+                "answered normally, so no WAF appears to filter this kind of traffic.",
+                "Consider a WAF or input filtering in front of the application, in addition "
+                "to fixing vulnerabilities in the code.",
+                [f"status: {probe.get('status')}"],
+                rule_id="WA-recon-waf-not-blocking",
+                owasp="A02",
+            )
+        )
+    return findings
+
+
+def _discovery_findings(discovery: Mapping[str, Any]) -> list[Finding]:
+    findings: list[Finding] = []
+    for hit in discovery.get("hits") or []:
+        severity = _LEVELS.get(str(hit.get("severity")), Severity.INFO)
+        reason = str(hit.get("reason") or "")
+        if severity is Severity.INFO:
+            if "admin" not in reason.lower():
+                continue  # kept in the Discovery list, not worth a finding each
+            title, fix = (
+                "Login or admin interface found",
+                (
+                    "Restrict access by IP or VPN, require strong authentication and MFA, "
+                    "and keep the software up to date."
+                ),
+            )
+        elif "directory listing" in reason.lower():
+            title, fix = (
+                "Directory listing enabled",
+                (
+                    "Turn off automatic directory indexes (for example Options -Indexes or "
+                    "autoindex off) and remove files that should not be public."
+                ),
+            )
+        else:
+            title, fix = (
+                "Sensitive file exposed",
+                (
+                    "Remove the file from the web root, or deny access to it in the server "
+                    "configuration."
+                ),
+            )
+        findings.append(
+            Finding(
+                severity,
+                title,
+                "Content discovery",
+                str(hit.get("url", "")),
+                reason,
+                fix,
+                [f"status: {hit.get('status')}", f"size: {hit.get('length')} bytes"]
+                + ([f"content type: {hit['content_type']}"] if hit.get("content_type") else []),
+                rule_id="WA-discovery-admin" if severity is Severity.INFO else "WA-discovery-file",
+                owasp="A02",
+            )
+        )
+    return findings
+
+
+def _attach_exchanges(
+    findings: list[Finding], exchanges: Mapping[str, Mapping[str, Any]]
+) -> list[Finding]:
+    if not exchanges:
+        return findings
+    out = []
+    for finding in findings:
+        record = exchanges.get(finding.location) or exchanges.get(finding.location.rstrip("/"))
+        out.append(replace(finding, exchange=dict(record)) if record else finding)
+    return out
+
+
 def fingerprint(finding: Finding) -> str:
     """Stable id of a finding across scans: rule, host and path, and the cookie for cookie findings."""
     parsed = urlparse(finding.location)
@@ -688,6 +816,11 @@ def collect_findings(result: Mapping[str, Any], include_triaged: bool = False) -
         findings += _page_findings(result["page"])
     if result.get("templates"):
         findings += _template_findings(result["templates"])
+    if result.get("recon"):
+        findings += _recon_findings(result["recon"])
+    if result.get("discovery"):
+        findings += _discovery_findings(result["discovery"])
+    findings = _attach_exchanges(findings, result.get("exchanges") or {})
 
     unique: dict[tuple[str, str, str], Finding] = {}
     for finding in findings:

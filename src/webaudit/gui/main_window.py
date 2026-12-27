@@ -85,6 +85,7 @@ PAGES = (
     "Findings",
     "OWASP Top 10",
     "Site map",
+    "Recon",
     "Headers",
     "TLS & cookies",
     "History",
@@ -202,6 +203,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._build_findings())
         self.stack.addWidget(self._build_owasp())
         self.stack.addWidget(self._build_sitemap())
+        self.stack.addWidget(self._build_recon())
         self.stack.addWidget(self._build_headers())
         self.stack.addWidget(self._build_tls_cookies())
         self.stack.addWidget(self._build_history())
@@ -509,6 +511,105 @@ class MainWindow(QMainWindow):
         hh.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.sitemap_table, 1)
         return page
+
+    def _build_recon(self) -> QWidget:
+        page, layout = self._page(
+            "Recon", "Technologies, WAF / CDN, and unlinked files found by content discovery"
+        )
+        self.recon_info = QLabel("")
+        self.recon_info.setObjectName("Muted")
+        self.recon_info.setWordWrap(True)
+        layout.addWidget(self.recon_info)
+        self.tech_table = _table(["Technology", "Version", "Category", "Seen in", "Known issues"])
+        hh = self.tech_table.horizontalHeader()
+        for col in range(4):
+            hh.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.tech_table, 1)
+        self.discovery_info = QLabel("")
+        self.discovery_info.setObjectName("Muted")
+        layout.addWidget(self.discovery_info)
+        self.discovery_table = _table(["Status", "Path", "Severity", "Why", "Size"])
+        hh = self.discovery_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self.discovery_table, 1)
+        return page
+
+    def _render_recon(self) -> None:
+        recon = (self.result or {}).get("recon") or {}
+        techs = recon.get("technologies") or []
+        issues: dict[str, list[str]] = {}
+        for item in recon.get("outdated") or []:
+            issues.setdefault(item["name"], []).append(
+                f"{item['advisory']} (fixed in {item['fixed_in']})"
+            )
+        self.tech_table.setRowCount(len(techs))
+        for row, tech in enumerate(techs):
+            known = ", ".join(issues.get(tech["name"], [])) if tech.get("version") else ""
+            cells = (
+                QTableWidgetItem(tech["name"]),
+                QTableWidgetItem(tech.get("version") or "-"),
+                QTableWidgetItem(tech.get("category", "")),
+                QTableWidgetItem(tech.get("source", "")),
+                QTableWidgetItem(known),
+            )
+            if known:
+                cells[4].setForeground(_brush(theme.SEVERITY[Severity.MEDIUM]))
+            for col, item in enumerate(cells):
+                item.setToolTip(item.text())
+                self.tech_table.setItem(row, col, item)
+        waf = recon.get("waf") or {}
+        products = ", ".join(w["product"] for w in waf.get("detected") or []) or "none seen"
+        probe = waf.get("probe")
+        probe_text = ""
+        if probe:
+            probe_text = (
+                " · WAF test request: blocked"
+                if probe.get("blocked")
+                else " · WAF test request: not blocked"
+            )
+        if not self.result:
+            self.recon_info.setText("No scan yet.")
+        elif not recon:
+            self.recon_info.setText("Recon was turned off in Settings.")
+        else:
+            self.recon_info.setText(f"WAF / CDN: {products}{probe_text}")
+
+        discovery = (self.result or {}).get("discovery") or {}
+        hits = discovery.get("hits") or []
+        self.discovery_table.setRowCount(len(hits))
+        for row, hit in enumerate(hits):
+            sev = str(hit.get("severity"))
+            cells = (
+                QTableWidgetItem(str(hit.get("status"))),
+                QTableWidgetItem(str(hit.get("path"))),
+                QTableWidgetItem(sev),
+                QTableWidgetItem(str(hit.get("reason"))),
+                QTableWidgetItem(str(hit.get("length"))),
+            )
+            if sev in ("High", "Medium", "Low"):
+                cells[2].setForeground(_brush(theme.SEVERITY[Severity(sev)]))
+            for col, item in enumerate(cells):
+                item.setToolTip(str(hit.get("url")) if col == 1 else item.text())
+                self.discovery_table.setItem(row, col, item)
+        if not discovery:
+            self.discovery_info.setText(
+                "Content discovery runs in Standard and Full scans." if self.result else ""
+            )
+        else:
+            self.discovery_info.setText(
+                f"Content discovery: {len(hits)} found from {discovery.get('words_tried', 0)} "
+                f"paths ({discovery.get('wordlist', 'built-in')} wordlist)"
+                + (
+                    " · site answers 200 for missing pages; those were filtered"
+                    if discovery.get("soft_404")
+                    else ""
+                )
+            )
 
     def _build_tls_cookies(self) -> QWidget:
         page, layout = self._page("TLS & cookies", "Certificate, protocols and cookie attributes")
@@ -945,6 +1046,7 @@ class MainWindow(QMainWindow):
                 self.header_table.setItem(row, col, item)
 
         self._render_sitemap()
+        self._render_recon()
         self._render_tls_cookies()
 
         findings_row = PAGES.index("Findings")
@@ -1104,6 +1206,25 @@ class MainWindow(QMainWindow):
             f"<p><b>Description</b><br>{e(f.description)}</p>"
             + (f"<p><b>Recommendation</b><br>{e(f.recommendation)}</p>" if f.recommendation else "")
             + (f"<p><b>Evidence</b></p><ul>{evidence}</ul>" if evidence else "")
+            + self._exchange_detail(f.exchange)
+        )
+
+    @staticmethod
+    def _exchange_detail(exchange: dict[str, Any] | None) -> str:
+        if not exchange:
+            return ""
+        from webaudit.reporting.exporter import _exchange_text
+
+        request, response = _exchange_text(exchange)
+        e = html.escape
+        style = (
+            f"background:#0b1017;padding:8px;border:1px solid {theme.MUTED};white-space:pre-wrap"
+        )
+        return (
+            "<p><b>Request</b></p>"
+            f"<pre style='{style}'>{e(request)}</pre>"
+            "<p><b>Response</b></p>"
+            f"<pre style='{style}'>{e(response)}</pre>"
         )
 
     # ------------------------------------------------------------------ dialogs

@@ -1,8 +1,9 @@
 """One entry point that runs every enabled check and returns a single result dict.
 
 The CLI and the desktop app both call :func:`run_scan`; each step's output goes
-under its own key (``page``, ``crawl``, ``cookies``, ``tls``, ``templates``,
-``advanced``) next to the basic scan fields. Every request passes through the
+under its own key (``page``, ``recon``, ``crawl``, ``discovery``, ``cookies``,
+``tls``, ``templates``, ``advanced``) next to the basic scan fields. Request and
+response pairs that back up a finding are kept under ``exchanges``. Every request passes through the
 scan controls in :mod:`webaudit.core.http` (rate limit, allow-list, stop).
 """
 
@@ -19,8 +20,10 @@ from urllib.parse import urlparse
 from webaudit.core import http, scan
 from webaudit.core.cookies import analyse_set_cookies, check_cookies
 from webaudit.core.crawler import crawl
+from webaudit.core.discovery import BUILTIN_WORDLIST, discover, load_wordlist
 from webaudit.core.findings import collect_findings
 from webaudit.core.page_checks import check_page
+from webaudit.core.recon import analyse as recon_analyse
 from webaudit.core.scoring import risk_score
 from webaudit.core.templates import load_templates, run_templates
 from webaudit.core.tls import check_tls
@@ -61,14 +64,27 @@ class ScanOptions:
     auth_cookies: dict[str, str] = field(default_factory=dict)
     rate: float | None = DEFAULT_RATE
     scope: list[str] = field(default_factory=list)
+    recon: bool = True  # technologies, outdated JS libraries, WAF / CDN (one request)
+    waf_probe: bool = False  # one extra inert attack-like request to see if a WAF blocks it
+    discovery: bool = False  # look for unlinked files and folders from a wordlist
+    wordlist: str = ""  # file with one path per line; empty = built-in list
+    extensions: list[str] = field(default_factory=list)
+    max_words: int = 5000
+    evidence: bool = True  # keep redacted request/response pairs for findings
 
     @classmethod
     def profile(cls, name: str, **overrides: Any) -> ScanOptions:
         """``quick`` (passive), ``standard`` (+ crawl and templates) or ``full`` (+ active probes)."""
         presets: dict[str, dict[str, Any]] = {
             "quick": {},
-            "standard": {"crawl": True, "templates": True},
-            "full": {"crawl": True, "templates": True, "advanced": ("all",)},
+            "standard": {"crawl": True, "templates": True, "discovery": True},
+            "full": {
+                "crawl": True,
+                "templates": True,
+                "discovery": True,
+                "waf_probe": True,
+                "advanced": ("all",),
+            },
         }
         if name not in presets:
             raise ValueError(f"unknown profile {name!r}; choose quick, standard or full")
@@ -102,7 +118,14 @@ def run_scan(
     if options.scope and not http.host_allowed(_target_host(target), options.scope):
         raise scan.ScanError(f"{target} is outside the allowed scope ({', '.join(options.scope)})")
     templates = load_templates(options.template_dirs) if options.templates else []
-    controls = http.Controls(rate=options.rate, scope=tuple(options.scope), cancel=cancel)
+    words = load_wordlist(options.wordlist) if options.discovery and options.wordlist else None
+    controls = http.Controls(
+        rate=options.rate,
+        scope=tuple(options.scope),
+        cancel=cancel,
+        capture=options.evidence,
+        secret_headers=tuple(options.auth_headers),
+    )
 
     def step(message: str) -> None:
         if controls.cancelled:
@@ -128,6 +151,15 @@ def run_scan(
         if options.page:
             step("Analysing the start page...")
             result["page"] = check_page(url).to_dict()
+
+        if options.recon:
+            step("Fingerprinting technologies and WAF / CDN...")
+            try:
+                result["recon"] = recon_analyse(url, probe_waf=options.waf_probe)
+            except http.RequestCancelled:
+                raise ScanCancelled("scan stopped") from None
+            except Exception as exc:
+                log.warning("recon failed: %s", exc)
 
         if options.crawl:
             step(
@@ -156,6 +188,14 @@ def run_scan(
             crawled_urls = [
                 p.url for p in getattr(crawled, "pages", []) if "html" in (p.content_type or "")
             ]
+
+        if options.discovery:
+            count = len(words) if words is not None else len(BUILTIN_WORDLIST)
+            step(f"Looking for unlinked files and folders ({count} words)...")
+            result["discovery"] = discover(
+                url, words, extensions=options.extensions, max_words=options.max_words
+            )
+            result["discovery"]["wordlist"] = options.wordlist or "built-in"
 
         if options.cookies:
             step("Checking cookies...")
@@ -202,5 +242,10 @@ def run_scan(
     result["rate_limit"] = options.rate
     result["scope"] = list(options.scope)
     result["basic_score"] = result.get("score", 0)
+    if options.evidence:
+        # Keep only the exchanges a finding points at, so reports stay small.
+        locations = {f.location for f in collect_findings(dict(result, exchanges={}))}
+        locations |= {loc.rstrip("/") for loc in locations}
+        result["exchanges"] = {u: r for u, r in controls.exchanges.items() if u in locations}
     result["score"] = risk_score(collect_findings(result))
     return result

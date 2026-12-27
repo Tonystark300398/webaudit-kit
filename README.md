@@ -73,9 +73,9 @@ Pick the profile by how much load and risk the target can take, not by how many 
 
 | Profile | Requests | Changes data on the target? | Use on |
 |---|---|---|---|
-| `quick` (default) | A few GETs to the start page; one GET per common folder for directory listing; TLS handshakes | No | Any site you are allowed to test, including production |
-| `standard` | `quick`, plus crawler GETs (up to `--max-pages`, same origin, `robots.txt` honoured), plus template GETs for sensitive paths (`/.env`, `/.git/config`, backups…) and error-handling URLs such as `/%ff` | No. Only reads, never submits forms. | Production, ideally with `--delay` |
-| `full` | `standard`, plus active probes on the parameters, links and forms of the start page and crawled pages (up to 20 pages, 40 parameters): an `OPTIONS` request; GETs for 18 sensitive file names; an `Origin: https://evil.com` CORS test; a random XSS marker with `" ' <`; a quote (`1'`, `1"`) after a harmless `1` to compare database errors; redirect targets on a `.invalid` host. **GET only, unless `--allow-form-submission`.** | Not by default: query strings can still reach code that writes (for example a search log). With `--allow-form-submission`, POST forms are really submitted, so contact or comment forms may store the strings, login forms may count failed attempts, and a WAF may block your IP. | Test or staging systems, or production with the owner's written approval |
+| `quick` (default) | A few GETs to the start page (also used to fingerprint technologies, outdated JavaScript libraries and a WAF / CDN); one GET per common folder for directory listing; TLS handshakes | No | Any site you are allowed to test, including production |
+| `standard` | `quick`, plus crawler GETs (up to `--max-pages`, same origin, `robots.txt` honoured), plus template GETs for sensitive paths (`/.env`, `/.git/config`, backups…) and error-handling URLs such as `/%ff`, plus **content discovery**: one GET per word of a wordlist (about 100 built in, or `--wordlist`), after two random paths that teach it the site's "not found" page | No. Only reads, never submits forms. | Production, ideally with `--delay` |
+| `full` | `standard`, plus active probes on the parameters, links and forms of the start page and crawled pages (up to 20 pages, 40 parameters): an `OPTIONS` request; GETs for 18 sensitive file names; an `Origin: https://evil.com` CORS test; a random XSS marker with `" ' <`; a quote (`1'`, `1"`) after a harmless `1` to compare database errors; redirect targets on a `.invalid` host; one GET with an inert attack-like query string to see whether a WAF blocks it. **GET only, unless `--allow-form-submission`.** | Not by default: query strings can still reach code that writes (for example a search log). With `--allow-form-submission`, POST forms are really submitted, so contact or comment forms may store the strings, login forms may count failed attempts, and a WAF may block your IP. | Test or staging systems, or production with the owner's written approval |
 
 None of the profiles follow a response further to exploit it. For example, a reflected payload is only compared as text and never run in a browser.
 
@@ -133,6 +133,14 @@ webaudit scan staging.example.com -p standard --baseline baseline.json --fail-on
 # Hide findings you have marked as false positive or accepted risk
 webaudit scan example.com --triage triage.json
 
+# Content discovery with your own wordlist and extensions
+webaudit scan example.com -p standard --wordlist words.txt --extensions php,bak --max-words 2000
+
+# Spreadsheet export, and a chat message when new findings appear
+webaudit scan example.com -p standard -f csv -o findings.csv
+webaudit scan example.com -p standard --baseline baseline.json \
+    --notify-webhook https://hooks.slack.com/services/... --notify-on new
+
 webaudit owasp            # coverage and limits per OWASP category
 webaudit --help
 ```
@@ -149,7 +157,13 @@ webaudit --help
 | `--templates`, `-t DIR` | run detection templates, add a template folder |
 | `--advanced` | add the active probes to any profile |
 | `--no-tls`, `--no-cookies` | skip those checks |
-| `-f text\|json\|html\|pdf\|txt\|sarif`, `-o FILE` | output format and file |
+| `--no-recon` | skip technology, outdated-library and WAF / CDN fingerprinting |
+| `--waf-probe` | send one inert attack-like request to see if a WAF blocks it (on in `full`) |
+| `--discovery`, `--no-discovery` | content discovery on or off (on in `standard` and `full`) |
+| `--wordlist FILE`, `--extensions LIST`, `--max-words N` | discovery wordlist, extensions to try, request cap (default 5000) |
+| `--no-evidence` | do not keep request/response pairs in the report |
+| `--notify-webhook URL`, `--notify-on always\|findings\|new` | post a summary to Slack, Discord, Teams or any JSON endpoint |
+| `-f text\|json\|html\|pdf\|txt\|sarif\|csv`, `-o FILE` | output format and file |
 | `--fail-on high\|medium\|low\|info\|never` | exit with code 3 when a finding at that level or worse exists |
 | `--baseline REPORT.json` | compare with an earlier JSON report; `--fail-on` counts only new findings |
 | `--triage FILE` | hide findings marked false positive or accepted in this triage file |
@@ -195,13 +209,20 @@ Finished scans and triage marks are stored in `%APPDATA%\webaudit-kit` on Window
 
 | Format | Contents | Typical use |
 |---|---|---|
-| HTML | score, OWASP summary, findings with fixes and evidence, headers, TLS, cookies, site map | sharing with people |
+| HTML | executive summary, score, OWASP summary, findings with fixes and request/response evidence, technologies, content discovery, headers, TLS, cookies, site map | sharing with people |
 | PDF | the same, paginated (needs `[pdf]`) | formal hand-over |
 | TXT | plain-text version | email, tickets |
 | JSON | summary, findings (with `owasp`, `rule_id`, `fingerprint`) and the raw scan data | scripts, dashboards, `--baseline` |
+| CSV | one row per finding (severity, OWASP, location, fix, evidence, fingerprint), UTF-8 for Excel | spreadsheets, ticket imports |
 | SARIF 2.1.0 | one rule per kind of finding, GitHub `security-severity`, OWASP tags and help links, stable fingerprints | GitHub code scanning, CI |
 
 SARIF locations are URLs, so GitHub code scanning lists them without a source preview.
+
+**Executive summary.** HTML, PDF and TXT reports open with an overall risk level (High, Medium, Low or Minimal, from the worst finding), one sentence for non-technical readers and the five most important issues with their fixes.
+
+**Evidence.** For each finding the report keeps the request that found it and the server's answer (status, headers and the first 2 KB of the body). `Authorization`, `Cookie`, `Set-Cookie`, API-key headers and every header passed with `-H` are replaced by `[redacted]`. Turn it off with `--no-evidence`.
+
+**Webhooks.** `--notify-webhook` posts counts and the titles of up to ten findings (never evidence) as `text` (Slack, Teams) and `content` (Discord). Only `https://` URLs are accepted, or `http://` to localhost.
 
 **About the score.** The 0–100 risk score starts at 100 and loses points for every kind of finding, from every check:
 
@@ -316,7 +337,10 @@ webaudit-kit is closest to a passive configuration scanner with a few light acti
 | Crawl HTML pages | ✅ bounded | ✅ | – | – | – |
 | Crawl JavaScript apps (headless browser) | ✅ optional | ✅ | – | – | – |
 | Authenticated scanning | ✅ headers/cookies | ✅ incl. login scripts | ✅ | partly | ✅ |
-| Detection templates | ✅ 10 built in | add-ons | ✅ thousands, CVE-based | ✅ large database | – |
+| Technology and WAF fingerprinting, outdated JS libraries | ✅ passive | ✅ | ✅ | partly | – |
+| Content discovery (wordlist) | ✅ soft-404 aware | ✅ | via templates | ✅ | – |
+| Request/response evidence per finding | ✅ redacted | ✅ | ✅ | – | ✅ |
+| Detection templates | ✅ 11 built in | add-ons | ✅ thousands, CVE-based | ✅ large database | – |
 | Active injection testing | basic, context-aware, crawled pages | ✅ extensive | template-based | – | ✅ in depth |
 | Rate limit and scope allow-list | ✅ | ✅ | ✅ | partly | partly |
 | Baseline / new-findings-only in CI | ✅ | via add-ons | – | – | – |
@@ -335,7 +359,9 @@ webaudit-kit is closest to a passive configuration scanner with a few light acti
 - XSS detection looks at the server's response only. DOM-based and stored XSS are not tested.
 - SQL injection detection relies on database error messages; blind and time-based injection is not tested.
 - A stopped scan cannot be resumed.
-- Library detection relies on version numbers in script URLs.
+- Library detection relies on version numbers in script URLs or file banners, and the table of vulnerable versions covers only a few widely used libraries (jQuery, jQuery UI, Bootstrap, AngularJS, Lodash, Moment.js, Handlebars). Use a software composition analysis tool on the source for complete results.
+- WAF detection reads headers, cookies and block pages; a WAF that hides itself is reported as "none seen", not as absent.
+- Content discovery uses a short built-in list; bring a larger wordlist for a deeper search, and keep `--rate` low on production.
 - Results are indicative: confirm every finding manually before reporting it. See [docs/validation.md](docs/validation.md) for a run against OWASP Juice Shop: what was found, missed and fixed.
 
 ## Project layout
