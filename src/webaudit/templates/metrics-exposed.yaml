@@ -1,0 +1,22 @@
+id: metrics-exposed
+name: Monitoring metrics published
+severity: low
+category: Information disclosure
+owasp: A02
+description: >-
+  A Prometheus-style metrics endpoint is public. Metrics reveal software
+  versions, internal names, traffic and error rates, and sometimes user or
+  business data in labels.
+recommendation: >-
+  Serve metrics on an internal port or require authentication for them.
+references:
+  - https://prometheus.io/docs/instrumenting/exposition_formats/
+request:
+  method: GET
+  paths: [/metrics, /actuator/prometheus, /prometheus]
+  follow_redirects: false
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_regex: "(?m)^# (?:HELP|TYPE) [a-zA-Z_:][a-zA-Z0-9_:]* "

@@ -4,6 +4,42 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-27
+
+### Added
+- **HTTPS interception detection.** When certificate verification fails, the TLS check
+  reads the certificate it was shown. If it was issued by a known inspection product
+  (antivirus, corporate or ISP proxy, debugging proxy), by an issuer that looks like a
+  proxy, or does not name the host at all, the scan reports *HTTPS intercepted on the
+  scanning machine* (Info) instead of blaming the site, and skips protocol checks that would
+  describe the interceptor.
+- **API endpoints from JavaScript crawling.** With `--render-js`, same-origin XHR/fetch GET
+  requests made by each page are recorded (`crawl.endpoints`) and their query parameters
+  are probed first. Single-page routes (`#/login`) are kept as separate pages.
+- Templates: `metrics-exposed` (Prometheus metrics); `openapi-exposed` also finds Swagger UI;
+  `verbose-error-page` recognises Node.js stack traces.
+- [Validation report](docs/validation.md) against OWASP Juice Shop.
+- Release workflow: pushing a `v*` tag builds and checks the package, creates a GitHub
+  Release with the changelog entry, and publishes to PyPI through trusted publishing once
+  it is enabled ([RELEASING.md](RELEASING.md)).
+- 59 tests for the active scanner (coverage of `core/advanced.py` from 22% to 93%); the mypy
+  exception for that module is gone.
+
+### Fixed
+- The crawler followed redirects to other sites; with `--render-js` the browser did so even
+  when `--scope` excluded them. Redirects are now resolved with plain scope-checked requests
+  before a page is opened, and off-site redirects are listed in `crawl.offsite_redirects`.
+- `robots.txt`, `sitemap.xml` and cross-domain policy files were reported as sensitive files.
+- Sites that answer every path with the same page (single-page apps) could make missing
+  files look exposed; responses matching a path that cannot exist are now ignored.
+- *Information disclosure* fired on the word "error" in any page; only specific error
+  signatures count now.
+- Login forms handled by JavaScript were reported as *Password form submitted with GET*.
+- Dangerous methods were missed when the `Allow` header had no spaces (`GET,PUT`).
+- Sensitive HTML comments were never detected.
+- SQLite errors from Node apps (`SQLITE_ERROR`) and Node *serve-index* directory listings
+  were not recognised.
+
 ## [2.4.0] - 2026-12-27
 
 ### Added

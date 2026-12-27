@@ -15,7 +15,7 @@ import urllib.parse
 from typing import Any
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment
 
 from webaudit.core import http, probes
 
@@ -33,6 +33,7 @@ class AdvancedScanner:
         pages: list[str] | None = None,
         max_pages: int = 20,
         max_points: int = 40,
+        endpoints: list[str] | None = None,
     ):
         """
         Create a scanner.
@@ -48,6 +49,8 @@ class AdvancedScanner:
         self.extra_pages = list(pages or [])
         self.max_pages = max_pages
         self.max_points = max_points
+        self.endpoints = list(endpoints or [])
+        self._not_found: tuple[int, str] | None = None
         self._page_cache: list[tuple[str, str]] | None = None
         self._points: list[probes.InjectionPoint] | None = None
         self.skipped_post: set[tuple[str, str]] = set()
@@ -141,15 +144,17 @@ class AdvancedScanner:
     def check_dangerous_methods(self):
         """Report HTTP methods that should normally be disabled."""
         dangerous_methods = ["PUT", "DELETE", "TRACE", "OPTIONS", "PATCH"]
-        enabled_methods = []
+        enabled_methods: list[str] = []
+        allowed_methods: list[str] = []
 
         try:
             response = self.session.options(self.target_url, timeout=self.timeout)
             if "Allow" in response.headers:
-                allowed_methods = response.headers["Allow"].split(", ")
-                for method in dangerous_methods:
-                    if method in allowed_methods:
-                        enabled_methods.append(method)
+                # "GET, POST", "GET,POST" and "get, post" are all valid.
+                allowed_methods = [
+                    m.strip().upper() for m in response.headers["Allow"].split(",") if m.strip()
+                ]
+                enabled_methods = [m for m in dangerous_methods if m in allowed_methods]
 
             if enabled_methods:
                 self.results["common_vulns"].append(
@@ -182,10 +187,6 @@ class AdvancedScanner:
             "phpinfo.php",
             "test.php",
             "info.php",
-            "robots.txt",
-            "sitemap.xml",
-            "crossdomain.xml",
-            "clientaccesspolicy.xml",
             ".DS_Store",
             "backup.zip",
             "database.sql",
@@ -202,8 +203,12 @@ class AdvancedScanner:
             test_url = f"{self.target_url}/{file}"
             try:
                 response = self.session.get(test_url, timeout=self.timeout, allow_redirects=False)
-                # 200 and not a soft-404 page
-                if response.status_code == 200 and not self.is_error_page(response.text):
+                # 200, not the site's catch-all page and not a soft-404 page
+                if (
+                    response.status_code == 200
+                    and not self.looks_like_not_found(response.text)
+                    and not self.is_error_page(response.text)
+                ):
                     found_files.append(file)
                     log.warning("sensitive file reachable: %s", file)
             except requests.exceptions.RequestException:
@@ -255,7 +260,8 @@ class AdvancedScanner:
             soup = BeautifulSoup(response.text, "html.parser")
 
             # Comments that look sensitive
-            comments = soup.find_all(string=lambda text: isinstance(text, str) and "<!--" in text)
+            # BeautifulSoup strips "<!--" from comment text, so match on the node type.
+            comments = soup.find_all(string=lambda text: isinstance(text, Comment))
             sensitive_patterns = [
                 r"database",
                 r"password",
@@ -273,7 +279,7 @@ class AdvancedScanner:
             for comment in comments:
                 for pattern in sensitive_patterns:
                     if re.search(pattern, comment, re.IGNORECASE):
-                        sensitive_comments.append(comment[:100] + "...")
+                        sensitive_comments.append(str(comment).strip()[:100])
                         break
 
             if sensitive_comments:
@@ -281,23 +287,19 @@ class AdvancedScanner:
                 log.warning("sensitive-looking HTML comment found")
 
             # 4. Error messages
-            error_patterns = [
-                r"error",
-                r"warning",
-                r"notice",
-                r"stack trace",
-                r"mysql",
-                r"sql",
-                r"odbc",
-                r"database",
-                r"syntax error",
-                r"undefined",
-            ]
+            # Specific signatures only: words like "error" appear in every app's JavaScript.
+            error_patterns = {
+                "PHP warning": r"<b>(?:warning|notice|fatal error)</b>:\s",
+                "stack trace": r"(?:traceback \(most recent call last\)|\n\s+at [\w$.<>]+ \(|stack trace:)",
+                "SQL error": r"(?:sql syntax|sqlstate\[|ora-\d{5}|sqlite_error|odbc driver)",
+                "debug page": r"(?:werkzeug debugger|debug = true|whoops, looks like something went wrong)",
+            }
 
-            error_messages = []
-            for pattern in error_patterns:
-                if re.search(pattern, response.text, re.IGNORECASE):
-                    error_messages.append(pattern)
+            error_messages = [
+                name
+                for name, pattern in error_patterns.items()
+                if re.search(pattern, response.text, re.IGNORECASE)
+            ]
 
             if error_messages:
                 info_leaks.append(f"Error messages: {', '.join(error_messages[:3])}")
@@ -349,7 +351,10 @@ class AdvancedScanner:
 
     def injection_points(self) -> list[probes.InjectionPoint]:
         if self._points is None:
-            self._points = probes.collect_points(self._pages())[: self.max_points]
+            # API calls seen while rendering come first: in single-page apps they are
+            # where the parameters are.
+            api = [(url, "") for url in self.endpoints[: self.max_pages]]
+            self._points = probes.collect_points([*api, *self._pages()])[: self.max_points]
             log.info("%d injection point(s) on %d page(s)", len(self._points), len(self._pages()))
         return self._points
 
@@ -502,6 +507,10 @@ class AdvancedScanner:
             "mysql",
             "sql",
             "cgi-bin",
+            "ftp",
+            "public",
+            "static",
+            "assets",
         ]
 
         log.info("checking directory listing")
@@ -527,6 +536,7 @@ class AdvancedScanner:
                     '<img src="/icons/folder.gif"',
                     "Last modified</th>",
                     "Size</th>",
+                    "<title>listing directory /",  # Node serve-index
                 ]
 
                 for indicator in indicators:
@@ -635,6 +645,29 @@ class AdvancedScanner:
             return base_url + url
         else:
             return f"{self.target_url}/{url}"
+
+    def looks_like_not_found(self, content: str) -> bool:
+        """True if ``content`` is what the site returns for a path that cannot exist.
+
+        Single-page apps and some CMSs answer every unknown path with 200 and the same
+        page, which would otherwise look like an exposed file.
+        """
+        if self._not_found is None:
+            probe = f"{self.target_url}/webaudit-missing-{int(time.time())}.txt"
+            try:
+                response = self.session.get(probe, timeout=self.timeout, allow_redirects=False)
+                self._not_found = (response.status_code, response.text)
+            except http.RequestCancelled:
+                raise
+            except requests.RequestException:
+                self._not_found = (0, "")
+        status, body = self._not_found
+        if status != 200 or not body:
+            return False
+        if content == body:
+            return True
+        shorter, longer = sorted((len(content), len(body)))
+        return longer > 0 and shorter / longer > 0.9 and content[:200] == body[:200]
 
     def is_error_page(self, content: str) -> bool:
         """Return True if the body looks like a (soft) 404 page."""

@@ -19,12 +19,15 @@ request:
     - /webaudit-probe-404
     - /webaudit-probe.php?id[]=1
     - /%ff
+    - /api/webaudit-probe
+    - /rest/webaudit-probe
   follow_redirects: false
 match:
   condition: any
   rules:
     - body_regex: "Traceback \\(most recent call last\\)"
     - body_regex: "at [A-Za-z0-9_$.]+\\([A-Za-z0-9_]+\\.java:[0-9]+\\)"
+    - body_regex: "at [A-Za-z0-9_$.<>]+ \\((?:[A-Za-z]:)?[/\\\\][^)]+\\.(?:js|ts|mjs):[0-9]+:[0-9]+\\)"
     - body_contains_any:
         - "You're seeing this error because you have <code>DEBUG = True</code>"
         - "Whoops, looks like something went wrong"

@@ -32,6 +32,7 @@ class FakeResponse:
     def __init__(self, url, status, ctype, text):
         self.url, self.status_code, self.text = url, status, text
         self.headers = {"Content-Type": ctype}
+        self.is_redirect = False
         if url.endswith("/"):
             self.headers["Set-Cookie"] = "sid=1; Path=/"
 

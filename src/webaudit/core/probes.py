@@ -44,6 +44,8 @@ SQL_ERRORS = tuple(
         r"\bORA-\d{5}\b",
         r"microsoft ole db provider for (?:sql server|odbc)",
         r"sqlite3?\.operationalerror",
+        r"\bsqlite_error\b",
+        r"sqlite_?exception",
         r"psycopg2?\.(?:errors\.)?\w*error",
         r"unterminated quoted string",
         r"mysql_fetch_(?:array|assoc|row)\(\)",

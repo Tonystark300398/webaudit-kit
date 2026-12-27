@@ -11,9 +11,9 @@ recommendation: >-
   for the description and the API.
 request:
   method: GET
-  paths: [/openapi.json, /swagger.json, /v2/api-docs, /v3/api-docs, /api-docs]
+  paths: [/openapi.json, /swagger.json, /v2/api-docs, /v3/api-docs, /api-docs, /api-docs/, /swagger-ui/, /swagger/]
 match:
   condition: all
   rules:
     - status: [200]
-    - body_contains_any: ['"openapi"', '"swagger"']
+    - body_contains_any: ['"openapi"', '"swagger"', '<title>Swagger UI</title>']

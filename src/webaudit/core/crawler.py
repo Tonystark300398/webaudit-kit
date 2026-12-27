@@ -86,6 +86,7 @@ class FormInfo:
     inputs: list[str]
     has_password: bool
     has_csrf_token: bool
+    js_handled: bool = False  # no method and no action: submitted by JavaScript
 
 
 @dataclass
@@ -104,6 +105,8 @@ class CrawlResult:
     start_url: str
     pages: list[PageInfo] = field(default_factory=list)
     set_cookies: list[tuple[str, str]] = field(default_factory=list)  # (page url, header)
+    endpoints: list[str] = field(default_factory=list)  # API URLs seen in rendered pages
+    offsite_redirects: list[str] = field(default_factory=list)  # not followed
     skipped_by_robots: int = 0
     errors: int = 0
     truncated: bool = False
@@ -122,11 +125,36 @@ def _same_origin(a: str, b: str) -> bool:
     return (pa.scheme, pa.hostname, pa.port) == (pb.scheme, pb.hostname, pb.port)
 
 
-def _normalise(url: str) -> str:
-    url, _fragment = urldefrag(url)
+def _normalise(url: str, keep_routes: bool = False) -> str:
+    """Drop the fragment, except single-page-app routes (``#/...``) when ``keep_routes``."""
+    url, fragment = urldefrag(url)
     parsed = urlparse(url)
     path = parsed.path or "/"
-    return parsed._replace(path=path, params="").geturl()
+    url = parsed._replace(path=path, params="").geturl()
+    if keep_routes and fragment.startswith("/") and len(fragment) > 1:
+        url += "#" + fragment
+    return url
+
+
+MAX_REDIRECTS = 5
+
+
+def _get_same_origin(session: requests.Session, url: str, timeout: float) -> tuple[Any, str | None]:
+    """GET ``url``, following redirects only while they stay on its origin.
+
+    Returns ``(response, offsite_location)``; ``offsite_location`` is set when the
+    chain left the origin, in which case the redirect is not followed.
+    """
+    for _ in range(MAX_REDIRECTS + 1):
+        response = session.get(url, timeout=timeout, allow_redirects=False)
+        location = response.headers.get("Location")
+        if not (response.is_redirect and location):
+            return response, None
+        target = urljoin(url, location)
+        if not _same_origin(target, url):
+            return response, target
+        url = target
+    return response, None
 
 
 def _wanted(url: str) -> bool:
@@ -163,6 +191,7 @@ def _parse_forms(soup: BeautifulSoup, page_url: str) -> list[FormInfo]:
                 inputs=inputs,
                 has_password="password" in types,
                 has_csrf_token=any(hint in name.lower() for name in inputs for hint in _CSRF_HINTS),
+                js_handled=not form.get("method") and not form.get("action"),
             )
         )
     return forms
@@ -234,19 +263,33 @@ def crawl(
             continue
         if delay and result.pages:
             time.sleep(delay)
+        keep = renderer is not None
         try:
-            if renderer is not None:
-                rendered = renderer(url)
-                final_url, status = _normalise(rendered.url), rendered.status
-                content_type, body = rendered.content_type, rendered.html
-            else:
-                response = session.get(url, timeout=timeout, allow_redirects=True)
-                final_url, status = _normalise(response.url), response.status_code
-                content_type = (
-                    response.headers.get("Content-Type", "").split(";")[0].strip().lower()
-                )
-                body = response.text if "html" in content_type else ""
-                result.set_cookies.extend((final_url, h) for h in _set_cookie_headers(response))
+            # Plain requests resolve redirects first (scope-checked at every hop), so the
+            # browser never follows a redirect off the target.
+            response, offsite = _get_same_origin(session, urldefrag(url)[0], timeout)
+            result.set_cookies.extend((url, h) for h in _set_cookie_headers(response))
+            if offsite:
+                log.info("not following redirect off the site: %s -> %s", url, offsite)
+                result.offsite_redirects.append(f"{url} -> {offsite}")
+                continue
+            final_url = _normalise(response.url, keep)
+            if keep and "#" in url:
+                final_url = _normalise(final_url.split("#")[0] + "#" + url.split("#", 1)[1], keep)
+            status = response.status_code
+            content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            body = response.text if "html" in content_type else ""
+            if renderer is not None and "html" in content_type:
+                rendered = renderer(final_url)
+                if not _same_origin(rendered.url, start_url):
+                    log.info("page navigated off the site in the browser: %s", rendered.url)
+                    result.offsite_redirects.append(f"{final_url} -> {rendered.url}")
+                    continue
+                final_url, body = _normalise(rendered.url, keep), rendered.html
+                status = rendered.status or status
+                for endpoint in getattr(rendered, "endpoints", []):
+                    if endpoint not in result.endpoints:
+                        result.endpoints.append(endpoint)
         except http.RequestCancelled:
             raise
         except Exception as exc:  # requests or browser errors: skip the page
@@ -272,7 +315,7 @@ def crawl(
         if depth >= max_depth:
             continue
         for link in _links(soup, final_url):
-            link = _normalise(link)
+            link = _normalise(link, keep)
             if link not in seen and _same_origin(link, start_url) and _wanted(link):
                 seen.add(link)
                 queue.append((link, depth + 1))

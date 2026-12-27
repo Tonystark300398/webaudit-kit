@@ -179,7 +179,10 @@ def run_scan(
                 + (" (form submission on)..." if options.allow_form_submission else "...")
             )
             scanner = AdvancedScanner(
-                url, allow_forms=options.allow_form_submission, pages=crawled_urls
+                url,
+                allow_forms=options.allow_form_submission,
+                pages=crawled_urls,
+                endpoints=list(getattr(crawled, "endpoints", []) or []),
             )
             if "all" in options.advanced:
                 result["advanced"] = scanner.scan_all()
