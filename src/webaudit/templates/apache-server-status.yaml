@@ -2,6 +2,7 @@ id: apache-server-status
 name: Apache server-status page exposed
 severity: medium
 category: Information disclosure
+owasp: A02
 description: >-
   The mod_status page lists current requests, client addresses and URLs
   being served.

@@ -2,6 +2,7 @@ id: openapi-exposed
 name: API description published
 severity: info
 category: Information disclosure
+owasp: A02
 description: >-
   An OpenAPI/Swagger description is public. That is fine for public APIs,
   but it maps every endpoint of internal ones.

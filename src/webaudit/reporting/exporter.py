@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from webaudit import __version__
+from webaudit.core import owasp
 from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,14 @@ class ReportExporter:
             "tls_protocol": (r.get("tls") or {}).get("protocol"),
             "authenticated": bool(r.get("authenticated")),
             "findings": {level.value: counts[level] for level in Severity},
+            "owasp": {
+                row.category.id: {
+                    "name": row.category.name,
+                    "findings": row.count,
+                    "worst": row.worst.value if row.worst else None,
+                }
+                for row in owasp.summarise(self.findings)
+            },
         }
 
     # ------------------------------------------------------------------ JSON
@@ -142,6 +151,14 @@ class ReportExporter:
             "-" * 72,
             *(f"  {level:<7}: {count}" for level, count in s["findings"].items()),
             "",
+            f"OWASP TOP 10:{owasp.EDITION}",
+            "-" * 72,
+            *(
+                f"  {code}  {row['name']:<40} {row['findings']:>3}"
+                + (f"  worst: {row['worst']}" if row["worst"] else "")
+                for code, row in s["owasp"].items()
+            ),
+            "",
             "SECURITY HEADERS",
             "-" * 72,
         ]
@@ -178,6 +195,7 @@ class ReportExporter:
         for i, f in enumerate(self.findings, 1):
             lines += [
                 f"{i:>3}. [{f.severity.value.upper()}] {f.title}",
+                f"     OWASP         : {owasp.BY_CODE[f.owasp].label if f.owasp else '-'}",
                 f"     Location      : {f.location}",
                 f"     Description   : {f.description}",
             ]
@@ -257,7 +275,8 @@ class ReportExporter:
             )
         finding_rows = (
             "".join(
-                f"<tr><td>{chip(f.severity)}</td><td><b>{e(f.title)}</b><div class=muted>{e(f.category)}</div></td>"
+                f"<tr><td>{chip(f.severity)}</td><td><b>{e(f.title)}</b><div class=muted>"
+                f"{e(owasp.BY_CODE[f.owasp].label if f.owasp else f.category)}</div></td>"
                 f"<td class=mono>{e(f.location)}</td><td>{e(f.description)}"
                 + (
                     f"<div class=fix><b>Fix:</b> {e(f.recommendation)}</div>"
@@ -275,6 +294,13 @@ class ReportExporter:
                 for f in self.findings
             )
             or '<tr><td colspan="4" class="muted">No findings.</td></tr>'
+        )
+
+        owasp_rows = "".join(
+            f"<tr><td><b>{e(row.category.code)}</b> {e(row.category.name)}</td>"
+            f"<td>{row.count}</td><td>{chip(row.worst) if row.worst else '<span class=ok>-</span>'}</td>"
+            f"<td class=muted>{e(row.category.coverage)}</td></tr>"
+            for row in owasp.summarise(self.findings)
         )
 
         doc = f"""<!DOCTYPE html>
@@ -321,6 +347,8 @@ class ReportExporter:
   <div class="counts">{counts}</div>
  </div>
 </div>
+<h2>OWASP Top 10:{owasp.EDITION}</h2>
+<table><thead><tr><th>Category</th><th>Findings</th><th>Worst</th><th>What webaudit-kit checks</th></tr></thead><tbody>{owasp_rows}</tbody></table>
 <h2>Findings</h2>
 <table><thead><tr><th>Severity</th><th>Issue</th><th>Location</th><th>Details</th></tr></thead><tbody>{finding_rows}</tbody></table>
 <h2>Security headers</h2>
@@ -415,7 +443,15 @@ class ReportExporter:
                         f"<font color='{SEVERITY_COLORS[f.severity]}'><b>{f.severity.value}</b></font>",
                         body,
                     ),
-                    Paragraph(f"<b>{e(f.title)}</b>", body),
+                    Paragraph(
+                        f"<b>{e(f.title)}</b>"
+                        + (
+                            f"<br/><font color='#6b7280'>{e(owasp.tag(f.owasp))}</font>"
+                            if f.owasp
+                            else ""
+                        ),
+                        body,
+                    ),
                     Paragraph(detail, body),
                 ]
             )
@@ -424,6 +460,20 @@ class ReportExporter:
         table = Table(rows, colWidths=[20 * mm, 50 * mm, 100 * mm], repeatRows=1)
         table.setStyle(grid)
         story.append(table)
+
+        story.append(Paragraph(f"OWASP Top 10:{owasp.EDITION}", h2))
+        orows: list[list[Any]] = [["Category", "Findings", "Worst"]]
+        for row in owasp.summarise(self.findings):
+            orows.append(
+                [
+                    Paragraph(f"<b>{row.category.code}</b> {e(row.category.name)}", body),
+                    str(row.count),
+                    row.worst.value if row.worst else "-",
+                ]
+            )
+        otable = Table(orows, colWidths=[120 * mm, 25 * mm, 25 * mm], repeatRows=1)
+        otable.setStyle(grid)
+        story.append(otable)
 
         story.append(Paragraph("Security headers", h2))
         hrows: list[list[Any]] = [["Header", "Status", "Value"]]

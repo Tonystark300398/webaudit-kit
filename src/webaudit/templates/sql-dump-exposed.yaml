@@ -2,6 +2,7 @@ id: sql-dump-exposed
 name: Database dump exposed
 severity: high
 category: Sensitive files
+owasp: A02
 description: A SQL dump is downloadable from the web server.
 recommendation: >-
   Delete database dumps from the web root and keep backups in storage that

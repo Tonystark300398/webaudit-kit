@@ -11,6 +11,7 @@ import hashlib
 from typing import Any
 
 from webaudit import __version__
+from webaudit.core import owasp
 from webaudit.core.findings import Finding, Severity, collect_findings
 
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
@@ -32,7 +33,11 @@ _SECURITY_SEVERITY = {
 
 
 def _rule(finding: Finding) -> dict[str, Any]:
-    return {
+    category = owasp.BY_CODE.get(finding.owasp)
+    tags = ["security", finding.category.lower().replace(" ", "-")]
+    if category:
+        tags += [f"OWASP-{category.id}", f"external/owasp/{category.code.lower()}-{owasp.EDITION}"]
+    rule: dict[str, Any] = {
         "id": finding.rule,
         "name": "".join(word.capitalize() for word in finding.rule.split("-")[1:]) or finding.rule,
         "shortDescription": {"text": finding.title},
@@ -40,11 +45,15 @@ def _rule(finding: Finding) -> dict[str, Any]:
         "help": {"text": finding.recommendation or finding.title},
         "defaultConfiguration": {"level": _LEVEL[finding.severity]},
         "properties": {
-            "tags": ["security", finding.category.lower().replace(" ", "-")],
+            "tags": tags,
             "security-severity": _SECURITY_SEVERITY[finding.severity],
             "precision": "medium",
         },
     }
+    if category:
+        rule["helpUri"] = category.url
+        rule["properties"]["owasp"] = category.label
+    return rule
 
 
 def _result(finding: Finding, rule_index: int) -> dict[str, Any]:
@@ -66,6 +75,7 @@ def _result(finding: Finding, rule_index: int) -> dict[str, Any]:
         "properties": {
             "severity": finding.severity.value,
             "category": finding.category,
+            "owasp": owasp.tag(finding.owasp),
             "evidence": finding.evidence,
         },
     }

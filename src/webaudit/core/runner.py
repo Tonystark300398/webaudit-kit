@@ -15,6 +15,7 @@ from typing import Any
 from webaudit.core import http, scan
 from webaudit.core.cookies import analyse_set_cookies, check_cookies
 from webaudit.core.crawler import crawl
+from webaudit.core.page_checks import check_page
 from webaudit.core.templates import load_templates, run_templates
 from webaudit.core.tls import check_tls
 
@@ -33,6 +34,7 @@ class ScanOptions:
     """What to run. The defaults are the passive *quick* scan."""
 
     cookies: bool = True
+    page: bool = True
     tls: bool = True
     crawl: bool = False
     max_depth: int = 2
@@ -80,6 +82,10 @@ def run_scan(
         url = result["url"]
         result["authenticated"] = auth is not None
         set_cookies: list[tuple[str, str]] = []
+
+        if options.page:
+            say("Analysing the start page...")
+            result["page"] = check_page(url).to_dict()
 
         if options.crawl:
             say("Crawling the site...")

@@ -2,6 +2,7 @@ id: config-backup-exposed
 name: Configuration backup exposed
 severity: high
 category: Sensitive files
+owasp: A02
 description: >-
   A backup copy of an application configuration file is served as plain
   text, revealing settings such as database credentials.

@@ -41,6 +41,7 @@ from PyQt6.QtWidgets import (
 )
 
 from webaudit import __version__
+from webaudit.core import owasp
 from webaudit.core.checks import SECURITY_HEADERS
 from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
 from webaudit.core.runner import ScanOptions
@@ -64,7 +65,15 @@ HEADER_NOTES = {
     "X-Content-Type-Options": "Stops browsers from MIME-sniffing responses.",
 }
 
-PAGES = ("Dashboard", "Findings", "Site map", "Headers", "TLS & cookies", "Activity log")
+PAGES = (
+    "Dashboard",
+    "Findings",
+    "OWASP Top 10",
+    "Site map",
+    "Headers",
+    "TLS & cookies",
+    "Activity log",
+)
 
 
 def _brush(hex_color: str) -> QBrush:
@@ -152,6 +161,7 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self._build_dashboard())
         self.stack.addWidget(self._build_findings())
+        self.stack.addWidget(self._build_owasp())
         self.stack.addWidget(self._build_sitemap())
         self.stack.addWidget(self._build_headers())
         self.stack.addWidget(self._build_tls_cookies())
@@ -304,29 +314,83 @@ class MainWindow(QMainWindow):
         self.sev_filter = QComboBox()
         self.sev_filter.addItems(["All severities"] + [s.value for s in Severity])
         self.sev_filter.currentIndexChanged.connect(self._apply_filter)
+        self.owasp_filter = QComboBox()
+        self.owasp_filter.addItem("All OWASP categories", "")
+        for category in owasp.CATEGORIES:
+            self.owasp_filter.addItem(f"{category.code} {category.name}", category.code)
+        self.owasp_filter.currentIndexChanged.connect(self._apply_filter)
         self.finding_count = QLabel("")
         self.finding_count.setObjectName("Muted")
         tools.addWidget(self.search, 1)
         tools.addWidget(self.sev_filter)
+        tools.addWidget(self.owasp_filter)
         tools.addWidget(self.finding_count)
         layout.addLayout(tools)
 
         split = QSplitter(Qt.Orientation.Vertical)
-        self.table = _table(["Severity", "Issue", "Category", "Location"])
+        self.table = _table(["Severity", "OWASP", "Issue", "Category", "Location"])
         self.table.setItemDelegateForColumn(0, SeverityDelegate(self.table))
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(0, 110)
         self.table.itemSelectionChanged.connect(self._show_detail)
         self.detail = QTextBrowser()
+        self.detail.setOpenExternalLinks(True)
         split.addWidget(self.table)
         split.addWidget(self.detail)
         split.setSizes([420, 240])
         layout.addWidget(split, 1)
         return page
+
+    def _build_owasp(self) -> QWidget:
+        page, layout = self._page(
+            f"OWASP Top 10:{owasp.EDITION}",
+            "Findings grouped by category. Double-click a row to see its findings.",
+        )
+        self.owasp_table = _table(["Category", "Findings", "Worst", "What is checked"])
+        self.owasp_table.setItemDelegateForColumn(2, SeverityDelegate(self.owasp_table))
+        hh = self.owasp_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.owasp_table.setColumnWidth(2, 110)
+        self.owasp_table.cellDoubleClicked.connect(lambda row, _col: self._open_owasp(row))
+        layout.addWidget(self.owasp_table, 1)
+        note = QLabel(
+            "A scan from outside sees only what the site exposes over HTTP. Categories such as "
+            "Insecure Design or Logging & Alerting need code review and manual testing; "
+            "run 'webaudit owasp' for the limits of each check."
+        )
+        note.setObjectName("Muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        return page
+
+    def _render_owasp(self) -> None:
+        rows = owasp.summarise(self.findings)
+        self.owasp_table.setRowCount(len(rows))
+        for row, summary in enumerate(rows):
+            cells = (
+                f"{summary.category.code}  {summary.category.name}",
+                str(summary.count),
+                summary.worst.value if summary.worst else "",
+                summary.category.coverage,
+            )
+            for col, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                item.setToolTip(summary.category.limits if col == 3 else text)
+                if col == 1 and summary.count == 0:
+                    item.setForeground(_brush(theme.MUTED))
+                self.owasp_table.setItem(row, col, item)
+
+    def _open_owasp(self, row: int) -> None:
+        self.owasp_filter.setCurrentIndex(row + 1)
+        self.nav.setCurrentRow(PAGES.index("Findings"))
 
     def _build_sitemap(self) -> QWidget:
         page, layout = self._page(
@@ -607,12 +671,14 @@ class MainWindow(QMainWindow):
 
         self.table.setRowCount(len(self.findings))
         for row, f in enumerate(self.findings):
-            for col, text in enumerate((f.severity.value, f.title, f.category, f.location)):
+            cells = (f.severity.value, f.owasp or "-", f.title, f.category, f.location)
+            for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 self.table.setItem(row, col, item)
         self._apply_filter()
         self.detail.setHtml(self._empty_detail())
+        self._render_owasp()
 
         headers = (r or {}).get("headers") or {}
         names = list(headers) or list(SECURITY_HEADERS)
@@ -731,10 +797,15 @@ class MainWindow(QMainWindow):
     def _apply_filter(self) -> None:
         text = self.search.text().strip().lower()
         level = self.sev_filter.currentText()
+        code = self.owasp_filter.currentData() or ""
         shown = 0
         for row, f in enumerate(self.findings):
             haystack = " ".join((f.title, f.category, f.location, f.description)).lower()
-            visible = (level == "All severities" or f.severity.value == level) and text in haystack
+            visible = (
+                (level == "All severities" or f.severity.value == level)
+                and (not code or f.owasp == code)
+                and text in haystack
+            )
             self.table.setRowHidden(row, not visible)
             shown += visible
         total = len(self.findings)
@@ -760,7 +831,13 @@ class MainWindow(QMainWindow):
         self.detail.setHtml(
             f"<h3 style='margin:0'>{e(f.title)}</h3>"
             f"<p><span style='color:{color};font-weight:700'>{f.severity.value}</span>"
-            f" &middot; <span style='color:{theme.MUTED}'>{e(f.category)}</span></p>"
+            f" &middot; <span style='color:{theme.MUTED}'>{e(f.category)}</span>"
+            + (
+                f" &middot; <a href='{owasp.BY_CODE[f.owasp].url}'>{e(owasp.BY_CODE[f.owasp].label)}</a>"
+                if f.owasp
+                else ""
+            )
+            + "</p>"
             f"<p><b>Location</b><br><code>{e(f.location)}</code></p>"
             f"<p><b>Description</b><br>{e(f.description)}</p>"
             + (f"<p><b>Recommendation</b><br>{e(f.recommendation)}</p>" if f.recommendation else "")

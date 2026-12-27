@@ -10,6 +10,7 @@ id: backup-archive-exposed          # lowercase letters, digits and dashes
 name: Site backup archive exposed
 severity: high                      # high | medium | low | info
 category: Sensitive files           # groups findings in reports
+owasp: A02                          # optional OWASP Top 10:2025 category, A01..A10
 description: >-
   A full-site backup archive can be downloaded.
 recommendation: >-

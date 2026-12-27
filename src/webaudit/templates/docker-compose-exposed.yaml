@@ -2,6 +2,7 @@ id: docker-compose-exposed
 name: Docker Compose file exposed
 severity: medium
 category: Sensitive files
+owasp: A02
 description: >-
   docker-compose.yml describes the services, images, ports and sometimes
   passwords of the deployment.
