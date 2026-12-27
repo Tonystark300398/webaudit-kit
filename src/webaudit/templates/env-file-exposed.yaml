@@ -1,0 +1,19 @@
+id: env-file-exposed
+name: Environment file exposed
+severity: high
+category: Sensitive files
+description: >-
+  A .env file is publicly readable. These files usually hold database
+  passwords, API keys and other secrets.
+recommendation: >-
+  Move .env outside the web root, deny access to dotfiles, and rotate every
+  secret the file contained.
+request:
+  method: GET
+  paths: [/.env, /.env.local, /.env.production]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_regex: "(?m)^[A-Z][A-Z0-9_]{2,}=.*"
+    - body_not_contains: ["<html", "<HTML", "<!DOCTYPE"]

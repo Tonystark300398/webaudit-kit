@@ -1,4 +1,4 @@
-"""Export scan results to PDF, HTML, JSON or TXT.
+"""Export scan results to PDF, HTML, JSON, TXT or SARIF.
 
 No GUI dependency: errors are raised as :class:`ExportError` and the caller
 decides how to show them. PDF export needs the optional ``reportlab`` extra.
@@ -19,7 +19,7 @@ from webaudit.core.findings import Finding, Severity, collect_findings, severity
 
 log = logging.getLogger(__name__)
 
-SUPPORTED_FORMATS = ("pdf", "html", "json", "txt")
+SUPPORTED_FORMATS = ("pdf", "html", "json", "txt", "sarif")
 
 SEVERITY_COLORS = {
     Severity.HIGH: "#e5484d",
@@ -67,6 +67,7 @@ class ReportExporter:
             "html": self.export_html,
             "json": self.export_json,
             "txt": self.export_text,
+            "sarif": self.export_sarif,
         }
         if file_type not in exporters:
             raise ExportError(f"Unsupported report format: {file_type}")
@@ -94,10 +95,22 @@ class ReportExporter:
             "https": bool(r.get("https")),
             "server": r.get("server") or "not disclosed",
             "advanced_scan": bool(r.get("advanced")),
+            "pages_crawled": len((r.get("crawl") or {}).get("pages") or []),
+            "templates_run": r.get("templates_run", 0),
+            "tls_protocol": (r.get("tls") or {}).get("protocol"),
+            "authenticated": bool(r.get("authenticated")),
             "findings": {level.value: counts[level] for level in Severity},
         }
 
     # ------------------------------------------------------------------ JSON
+
+    def export_sarif(self, file_path: str) -> None:
+        from webaudit.reporting.sarif import to_sarif
+
+        Path(file_path).write_text(
+            json.dumps(to_sarif(self.scan_results, self.findings), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
 
     def export_json(self, file_path: str) -> None:
         payload = {
@@ -136,6 +149,29 @@ class ReportExporter:
             lines.append(
                 f"  [{'PASS' if value else 'FAIL'}] {name}" + (f": {value}" if value else "")
             )
+        tls = self.scan_results.get("tls") or {}
+        if tls.get("reachable"):
+            cert = tls.get("certificate") or {}
+            lines += [
+                "",
+                "TLS",
+                "-" * 72,
+                f"  Protocol     : {tls.get('protocol')}  ({tls.get('cipher')})",
+                f"  Trusted      : {'yes' if tls.get('verified') else 'no'}"
+                + (f" ({tls['verify_error']})" if tls.get("verify_error") else ""),
+                f"  Certificate  : {cert.get('subject', '-')} issued by {cert.get('issuer', '-')}",
+                f"  Expires      : {cert.get('not_after', '-')} ({cert.get('days_left', '-')} days)",
+            ]
+        cookies = self.scan_results.get("cookies") or []
+        if cookies:
+            lines += ["", "COOKIES", "-" * 72]
+            lines += [
+                f"  {c.get('name')}: {', '.join(c.get('issues') or []) or 'ok'}" for c in cookies
+            ]
+        pages = (self.scan_results.get("crawl") or {}).get("pages") or []
+        if pages:
+            lines += ["", f"SITE MAP ({len(pages)} pages)", "-" * 72]
+            lines += [f"  [{p.get('status')}] {p.get('url')}" for p in pages]
         lines += ["", "FINDINGS", "-" * 72]
         if not self.findings:
             lines.append("  No findings.")
@@ -171,6 +207,54 @@ class ReportExporter:
             f"<td class=mono>{e(str(value or ''))}</td></tr>"
             for name, value in (self.scan_results.get("headers") or {}).items()
         )
+        tls = self.scan_results.get("tls") or {}
+        cert = tls.get("certificate") or {}
+        tls_html = ""
+        if tls.get("reachable"):
+            legacy = ", ".join(
+                f"{k}: {'accepted' if v else 'refused' if v is False else 'not tested'}"
+                for k, v in (tls.get("legacy_protocols") or {}).items()
+            )
+            tls_html = (
+                "<h2>TLS</h2><table><tbody>"
+                f"<tr><th>Protocol</th><td>{e(str(tls.get('protocol')))} &middot; "
+                f"<span class=mono>{e(str(tls.get('cipher')))}</span></td></tr>"
+                f"<tr><th>Trusted</th><td>{'<b class=ok>Yes</b>' if tls.get('verified') else '<b class=bad>No</b>'}"
+                f" {e(str(tls.get('verify_error') or ''))}</td></tr>"
+                f"<tr><th>Certificate</th><td>{e(str(cert.get('subject', '-')))}<div class=muted>"
+                f"issued by {e(str(cert.get('issuer', '-')))}</div></td></tr>"
+                f"<tr><th>Expires</th><td>{e(str(cert.get('not_after', '-')))} "
+                f"({e(str(cert.get('days_left', '-')))} days)</td></tr>"
+                f"<tr><th>Legacy protocols</th><td>{e(legacy or '-')}</td></tr>"
+                "</tbody></table>"
+            )
+        cookies = self.scan_results.get("cookies") or []
+        cookie_html = ""
+        if cookies:
+            rows = "".join(
+                f"<tr><td class=mono>{e(str(c.get('name')))}</td>"
+                f"<td>{'Yes' if c.get('secure') else '<b class=bad>No</b>'}</td>"
+                f"<td>{'Yes' if c.get('http_only') else '<b class=bad>No</b>'}</td>"
+                f"<td>{e(str(c.get('same_site') or '-'))}</td>"
+                f"<td>{e(', '.join(c.get('issues') or []) or 'OK')}</td></tr>"
+                for c in cookies
+            )
+            cookie_html = (
+                "<h2>Cookies</h2><table><thead><tr><th>Name</th><th>Secure</th><th>HttpOnly</th>"
+                f"<th>SameSite</th><th>Issues</th></tr></thead><tbody>{rows}</tbody></table>"
+            )
+        pages = (self.scan_results.get("crawl") or {}).get("pages") or []
+        sitemap_html = ""
+        if pages:
+            rows = "".join(
+                f"<tr><td>{e(str(p.get('status')))}</td><td class=mono>{e(str(p.get('url')))}</td>"
+                f"<td>{e(str(p.get('title') or ''))}</td><td>{len(p.get('forms') or [])}</td></tr>"
+                for p in pages
+            )
+            sitemap_html = (
+                f"<h2>Site map ({len(pages)} pages)</h2><table><thead><tr><th>Status</th><th>URL</th>"
+                f"<th>Title</th><th>Forms</th></tr></thead><tbody>{rows}</tbody></table>"
+            )
         finding_rows = (
             "".join(
                 f"<tr><td>{chip(f.severity)}</td><td><b>{e(f.title)}</b><div class=muted>{e(f.category)}</div></td>"
@@ -231,7 +315,7 @@ class ReportExporter:
    <div><span>HTTP status</span>{e(str(s["http_status"]))} &middot; {e(str(s["response_time_ms"]))} ms</div>
    <div><span>HTTPS</span>{"Yes" if s["https"] else "No"}</div>
    <div><span>Server</span>{e(str(s["server"]))}</div>
-   <div><span>Scan type</span>{"Full (basic + advanced)" if s["advanced_scan"] else "Quick (basic)"}</div>
+   <div><span>Coverage</span>{s["pages_crawled"] or 1} page(s), {s["templates_run"]} template(s){", active probes" if s["advanced_scan"] else ""}{", authenticated" if s["authenticated"] else ""}</div>
    <div><span>Findings</span>{len(self.findings)}</div>
   </div>
   <div class="counts">{counts}</div>
@@ -241,6 +325,7 @@ class ReportExporter:
 <table><thead><tr><th>Severity</th><th>Issue</th><th>Location</th><th>Details</th></tr></thead><tbody>{finding_rows}</tbody></table>
 <h2>Security headers</h2>
 <table><thead><tr><th>Header</th><th>Status</th><th>Value</th></tr></thead><tbody>{header_rows}</tbody></table>
+{tls_html}{cookie_html}{sitemap_html}
 </main>
 <footer>Generated by webaudit-kit {__version__}. Results are indicative; confirm findings manually. Test only systems you are authorised to assess.</footer>
 </body></html>

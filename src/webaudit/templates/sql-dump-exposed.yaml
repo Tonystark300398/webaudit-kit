@@ -1,0 +1,16 @@
+id: sql-dump-exposed
+name: Database dump exposed
+severity: high
+category: Sensitive files
+description: A SQL dump is downloadable from the web server.
+recommendation: >-
+  Delete database dumps from the web root and keep backups in storage that
+  is not publicly reachable.
+request:
+  method: GET
+  paths: [/backup.sql, /dump.sql, /db.sql, /database.sql]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_contains_any: ["CREATE TABLE", "INSERT INTO", "-- MySQL dump", "PostgreSQL database dump"]

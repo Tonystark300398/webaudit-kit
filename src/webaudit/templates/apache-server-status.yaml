@@ -1,0 +1,16 @@
+id: apache-server-status
+name: Apache server-status page exposed
+severity: medium
+category: Information disclosure
+description: >-
+  The mod_status page lists current requests, client addresses and URLs
+  being served.
+recommendation: Restrict /server-status to localhost or trusted addresses.
+request:
+  method: GET
+  paths: [/server-status]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_contains_any: ["Apache Server Status", "Server Version:"]

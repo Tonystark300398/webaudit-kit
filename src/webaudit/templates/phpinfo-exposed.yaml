@@ -1,0 +1,16 @@
+id: phpinfo-exposed
+name: phpinfo() page exposed
+severity: medium
+category: Information disclosure
+description: >-
+  A phpinfo() page shows PHP version, modules, paths and environment
+  variables, which helps attackers plan an attack.
+recommendation: Delete phpinfo pages from production servers.
+request:
+  method: GET
+  paths: [/phpinfo.php, /info.php, /php_info.php, /test.php]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_contains: ["PHP Version", "phpinfo()"]

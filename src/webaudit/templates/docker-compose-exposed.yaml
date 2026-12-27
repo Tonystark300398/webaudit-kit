@@ -1,0 +1,16 @@
+id: docker-compose-exposed
+name: Docker Compose file exposed
+severity: medium
+category: Sensitive files
+description: >-
+  docker-compose.yml describes the services, images, ports and sometimes
+  passwords of the deployment.
+recommendation: Keep deployment files out of the web root.
+request:
+  method: GET
+  paths: [/docker-compose.yml, /docker-compose.yaml]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_regex: "(?m)^services:"

@@ -6,6 +6,7 @@ looks the same wherever it is shown.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -36,10 +37,19 @@ class Finding:
     description: str
     recommendation: str
     evidence: list[str] = field(default_factory=list)
+    rule_id: str = ""
+
+    @property
+    def rule(self) -> str:
+        """Stable identifier of the kind of issue (used by SARIF and for de-duplication)."""
+        if self.rule_id:
+            return self.rule_id
+        return "WA-" + re.sub(r"[^a-z0-9]+", "-", self.title.lower()).strip("-")
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["severity"] = self.severity.value
+        data["rule_id"] = self.rule
         return data
 
 
@@ -219,6 +229,197 @@ def _advanced_findings(adv: Mapping[str, Any]) -> list[Finding]:
     return findings
 
 
+_TEMPLATE_SEVERITY = {
+    "high": Severity.HIGH,
+    "medium": Severity.MEDIUM,
+    "low": Severity.LOW,
+    "info": Severity.INFO,
+}
+
+
+def _cookie_findings(cookies: list[Mapping[str, Any]]) -> list[Finding]:
+    findings: list[Finding] = []
+    for cookie in cookies:
+        issues = list(cookie.get("issues") or [])
+        if not issues:
+            continue
+        sensitive = bool(cookie.get("sensitive"))
+        name = str(cookie.get("name"))
+        evidence = [f"cookie: {name}", *(f"issue: {i}" for i in issues)]
+        for issue in issues:
+            if issue == "missing Secure":
+                severity = Severity.MEDIUM if sensitive else Severity.LOW
+                title, fix = (
+                    "Cookie without Secure flag",
+                    "Set the Secure attribute so the cookie is only sent over HTTPS.",
+                )
+            elif issue == "missing HttpOnly":
+                severity = Severity.MEDIUM if sensitive else Severity.LOW
+                title, fix = (
+                    "Cookie without HttpOnly flag",
+                    "Set HttpOnly so scripts (and XSS payloads) cannot read the cookie.",
+                )
+            elif issue == "SameSite=None without Secure":
+                severity = Severity.MEDIUM
+                title, fix = (
+                    "SameSite=None cookie without Secure",
+                    "Browsers reject SameSite=None without Secure; add Secure.",
+                )
+            else:
+                severity = Severity.LOW if sensitive else Severity.INFO
+                title, fix = (
+                    "Cookie without SameSite attribute",
+                    "Set SameSite=Lax (or Strict) to limit cross-site request forgery.",
+                )
+            findings.append(
+                Finding(
+                    severity,
+                    title,
+                    "Cookies",
+                    str(cookie.get("url", "")),
+                    f"The cookie '{name}' is set {issue.replace('missing', 'without')}.",
+                    fix,
+                    evidence,
+                    rule_id="WA-cookie-" + re.sub(r"[^a-z0-9]+", "-", issue.lower()).strip("-"),
+                )
+            )
+    return findings
+
+
+def _tls_findings(tls: Mapping[str, Any]) -> list[Finding]:
+    target = f"https://{tls.get('host')}:{tls.get('port', 443)}"
+    findings: list[Finding] = []
+    if not tls.get("reachable"):
+        return findings
+    if tls.get("verify_error"):
+        findings.append(
+            Finding(
+                Severity.HIGH,
+                "TLS certificate not trusted",
+                "Transport security",
+                target,
+                f"Certificate verification failed: {tls['verify_error']}.",
+                "Install a certificate from a trusted CA that covers this host name, "
+                "with the full intermediate chain.",
+                rule_id="WA-tls-untrusted-certificate",
+            )
+        )
+    cert = tls.get("certificate") or {}
+    days = cert.get("days_left")
+    if isinstance(days, int) and days < 0:
+        findings.append(
+            Finding(
+                Severity.HIGH,
+                "TLS certificate expired",
+                "Transport security",
+                target,
+                f"The certificate expired on {cert.get('not_after')}.",
+                "Renew the certificate and automate renewal.",
+                [f"issuer: {cert.get('issuer')}"],
+                rule_id="WA-tls-expired-certificate",
+            )
+        )
+    elif isinstance(days, int) and days < 30:
+        findings.append(
+            Finding(
+                Severity.MEDIUM,
+                "TLS certificate expires soon",
+                "Transport security",
+                target,
+                f"The certificate expires in {days} day(s), on {cert.get('not_after')}.",
+                "Renew the certificate and automate renewal.",
+                [f"issuer: {cert.get('issuer')}"],
+                rule_id="WA-tls-expiring-certificate",
+            )
+        )
+    protocol = str(tls.get("protocol") or "")
+    if protocol in ("TLSv1", "TLSv1.1", "SSLv3"):
+        findings.append(
+            Finding(
+                Severity.MEDIUM,
+                "Outdated TLS protocol negotiated",
+                "Transport security",
+                target,
+                f"The server negotiated {protocol} with a modern client.",
+                "Support TLS 1.2 and 1.3 only.",
+                rule_id="WA-tls-outdated-protocol",
+            )
+        )
+    legacy = [name for name, ok in (tls.get("legacy_protocols") or {}).items() if ok]
+    if legacy:
+        findings.append(
+            Finding(
+                Severity.MEDIUM,
+                "Legacy TLS protocols accepted",
+                "Transport security",
+                target,
+                f"The server still accepts {', '.join(legacy)}, which are deprecated (RFC 8996).",
+                "Disable TLS 1.0 and 1.1; keep TLS 1.2 and 1.3.",
+                [f"accepted: {name}" for name in legacy],
+                rule_id="WA-tls-legacy-protocols",
+            )
+        )
+    return findings
+
+
+def _crawl_findings(crawl: Mapping[str, Any]) -> list[Finding]:
+    findings: list[Finding] = []
+    for page in crawl.get("pages") or []:
+        for form in page.get("forms") or []:
+            action = str(form.get("action", ""))
+            if form.get("has_password") and (
+                str(page.get("url", "")).startswith("http://") or action.startswith("http://")
+            ):
+                findings.append(
+                    Finding(
+                        Severity.HIGH,
+                        "Password form served or submitted over HTTP",
+                        "Transport security",
+                        str(page.get("url")),
+                        "A login form is served or posts its data over plain HTTP, "
+                        "so credentials can be intercepted.",
+                        "Serve the page and its form action over HTTPS only.",
+                        [f"form action: {action}"],
+                        rule_id="WA-password-form-over-http",
+                    )
+                )
+            if form.get("method") == "POST" and not form.get("has_csrf_token"):
+                findings.append(
+                    Finding(
+                        Severity.LOW,
+                        "POST form without an anti-CSRF token",
+                        "Forms",
+                        str(page.get("url")),
+                        "The form has no field that looks like an anti-CSRF token. "
+                        "Confirm manually: the site may use SameSite cookies or headers instead.",
+                        "Add a per-session anti-CSRF token to state-changing forms.",
+                        [
+                            f"form action: {action}",
+                            f"fields: {', '.join(form.get('inputs') or [])}",
+                        ],
+                        rule_id="WA-form-without-csrf-token",
+                    )
+                )
+    return findings
+
+
+def _template_findings(hits: list[Mapping[str, Any]]) -> list[Finding]:
+    return [
+        Finding(
+            _TEMPLATE_SEVERITY.get(str(hit.get("severity")), Severity.INFO),
+            str(hit.get("name")),
+            str(hit.get("category") or "Templates"),
+            str(hit.get("url", "")),
+            str(hit.get("description") or ""),
+            str(hit.get("recommendation") or ""),
+            [f"template: {hit.get('id')}", f"status: {hit.get('status')}"]
+            + ([f"response: {hit['evidence']}"] if hit.get("evidence") else []),
+            rule_id=f"WA-tpl-{hit.get('id')}",
+        )
+        for hit in hits
+    ]
+
+
 def collect_findings(result: Mapping[str, Any]) -> list[Finding]:
     """Return all findings for a scan result, most severe first, without duplicates.
 
@@ -228,10 +429,20 @@ def collect_findings(result: Mapping[str, Any]) -> list[Finding]:
     findings = _basic_findings(result)
     if result.get("advanced"):
         findings += _advanced_findings(result["advanced"])
+    if result.get("cookies"):
+        findings += _cookie_findings(result["cookies"])
+    if result.get("tls"):
+        findings += _tls_findings(result["tls"])
+    if result.get("crawl"):
+        findings += _crawl_findings(result["crawl"])
+    if result.get("templates"):
+        findings += _template_findings(result["templates"])
 
-    unique: dict[tuple[str, str], Finding] = {}
+    unique: dict[tuple[str, str, str], Finding] = {}
     for finding in findings:
-        unique.setdefault((finding.title, finding.location.rstrip("/")), finding)
+        # Cookie findings are per cookie, so the cookie name is part of the key.
+        extra = finding.evidence[0] if finding.category == "Cookies" and finding.evidence else ""
+        unique.setdefault((finding.title, finding.location.rstrip("/"), extra), finding)
     return sorted(unique.values(), key=lambda f: (f.severity.rank, f.category, f.title))
 
 

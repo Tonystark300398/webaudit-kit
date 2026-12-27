@@ -8,7 +8,8 @@ from typing import TypedDict
 
 import requests
 
-from webaudit.core.http import DEFAULT_HEADERS, DEFAULT_TIMEOUT
+from webaudit.core import http
+from webaudit.core.http import DEFAULT_TIMEOUT
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ def check_status(url: str, timeout: float = DEFAULT_TIMEOUT) -> StatusResult:
     }
     try:
         start = time.perf_counter()
-        response = requests.get(url, timeout=timeout, allow_redirects=True, headers=DEFAULT_HEADERS)
+        response = http.get(url, timeout=timeout, allow_redirects=True)
         elapsed = time.perf_counter() - start
     except requests.exceptions.RequestException as exc:
         log.debug("status check failed for %s: %s", url, exc)

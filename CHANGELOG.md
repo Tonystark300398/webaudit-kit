@@ -4,6 +4,28 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-27
+
+### Added
+- **Crawler**: bounded, same-origin, breadth-first, honours robots.txt; `--crawl`, `--depth`,
+  `--max-pages`, `--delay`, `--ignore-robots`. Records forms and flags password forms over
+  HTTP and POST forms without an anti-CSRF token. New *Site map* page in the app.
+- **Authenticated scanning**: `-H/--header` and `-b/--cookie`, and an Authentication section in
+  the app's *Scan settings*. Credentials go only to the target host; cookies are pinned so the
+  site cannot overwrite them, and custom headers are dropped on redirects that leave the target.
+- **Cookie checks** (Secure, HttpOnly, SameSite) and **TLS checks** (trust, expiry, protocol,
+  cipher, TLS 1.0/1.1 support). New *TLS & cookies* page in the app.
+- **Detection templates**: YAML format documented in `docs/templates.md`, nine built-in
+  templates, `-t/--template-dir`, `webaudit templates list|validate`.
+- **SARIF 2.1.0** output (`-f sarif`) and `--fail-on` for CI pipelines.
+- Scan profiles `quick`, `standard` and `full` (`-p`), shared by the CLI and the app, and
+  `webaudit.core.runner.run_scan()` for library use.
+
+### Changed
+- All checks send requests through `webaudit.core.http`, which adds the scoped credentials.
+- Findings carry a stable `rule_id`.
+- PyYAML is now a dependency.
+
 ## [2.1.0] - 2026-12-26
 
 ### Changed
