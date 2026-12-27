@@ -43,12 +43,14 @@ def test_scan_text_output(fake_scan, capsys):
     assert cli.main(["scan", "example.com"]) == 0
     out = capsys.readouterr().out
     assert "https://example.com/" in out
-    assert "70.0/100" in out
+    assert "Risk score:" in out and "/100" in out
 
 
 def test_scan_json_output(fake_scan, capsys):
     assert cli.main(["scan", "example.com", "-f", "json"]) == 0
-    assert json.loads(capsys.readouterr().out)["score"] == 70.0
+    data = json.loads(capsys.readouterr().out)
+    assert data["basic_score"] == 70.0  # the old header/HTTPS score is kept
+    assert 0 <= data["score"] <= 100  # the risk score covers every finding
 
 
 def test_scan_writes_report_file(fake_scan, tmp_path, capsys):

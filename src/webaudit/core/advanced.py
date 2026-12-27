@@ -1,7 +1,9 @@
-"""Advanced, non-destructive checks: common misconfigurations, reflected XSS,
-open redirect, directory listing and basic configuration.
+"""Active checks: common misconfigurations, reflected XSS, SQL error disclosure,
+open redirect and directory listing.
 
-Use only against sites you own or are authorised to test.
+These send crafted requests. POST forms are submitted only when the scanner is
+created with ``allow_forms=True``. Use only against sites you own or are
+authorised to test.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from typing import Any
 import requests
 from bs4 import BeautifulSoup
 
-from webaudit.core import http
+from webaudit.core import http, probes
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +25,15 @@ log = logging.getLogger(__name__)
 class AdvancedScanner:
     """Runs the advanced checks against one target and collects the findings in ``results``."""
 
-    def __init__(self, target_url: str, timeout: int = 10):
+    def __init__(
+        self,
+        target_url: str,
+        timeout: int = 10,
+        allow_forms: bool = False,
+        pages: list[str] | None = None,
+        max_pages: int = 20,
+        max_points: int = 40,
+    ):
         """
         Create a scanner.
 
@@ -32,7 +42,15 @@ class AdvancedScanner:
             timeout: request timeout in seconds
         """
         self.target_url = target_url.rstrip("/")
+        self.start_url = target_url
         self.timeout = timeout
+        self.allow_forms = allow_forms
+        self.extra_pages = list(pages or [])
+        self.max_pages = max_pages
+        self.max_points = max_points
+        self._page_cache: list[tuple[str, str]] | None = None
+        self._points: list[probes.InjectionPoint] | None = None
+        self.skipped_post: set[tuple[str, str]] = set()
         self.session = http.new_session()
         self.session.headers.update(
             {
@@ -308,120 +326,84 @@ class AdvancedScanner:
         except Exception as e:
             log.info("information leakage check failed: %s", e)
 
-    def basic_sql_injection_check(self):
-        """Submit forms with quote payloads and look for database error signatures."""
-        test_payloads = [
-            "'",
-            "''",
-            "' OR '1'='1",
-            "' OR '1'='1' --",
-            '" OR "1"="1',
-            "' UNION SELECT NULL--",
-            "1 AND 1=1",
-            "1 AND 1=2",
-        ]
-
-        log.info("checking forms for SQL error signatures")
-
-        # Forms on the page
-        try:
-            response = self.session.get(self.target_url, timeout=self.timeout)
-            soup = BeautifulSoup(response.text, "html.parser")
-            forms = soup.find_all("form")
-
-            vulnerable_forms = []
-
-            for form in forms:
-                action = form.get("action", "")
-                method = form.get("method", "get").lower()
-
-                # All input fields
-                inputs = form.find_all("input")
-                params = {}
-
-                for inp in inputs:
-                    name = inp.get("name")
-                    if name and inp.get("type") not in ["submit", "button"]:
-                        params[name] = "test"
-
-                if not params:
+    def _pages(self) -> list[tuple[str, str]]:
+        """The start page and crawled pages (same origin), fetched once."""
+        if self._page_cache is None:
+            urls: list[str] = []
+            for url in [self.start_url, *self.extra_pages]:
+                if url not in urls:
+                    urls.append(url)
+            pages: list[tuple[str, str]] = []
+            for url in urls[: self.max_pages]:
+                try:
+                    response = self.session.get(url, timeout=self.timeout)
+                except http.RequestCancelled:
+                    raise
+                except requests.RequestException as exc:
+                    log.debug("could not fetch %s: %s", url, exc)
                     continue
+                if "html" in response.headers.get("Content-Type", "text/html").lower():
+                    pages.append((response.url or url, response.text))
+            self._page_cache = pages
+        return self._page_cache
 
-                # Try each payload
-                for payload in test_payloads:
-                    test_params = params.copy()
-                    for key in test_params:
-                        test_params[key] = payload
+    def injection_points(self) -> list[probes.InjectionPoint]:
+        if self._points is None:
+            self._points = probes.collect_points(self._pages())[: self.max_points]
+            log.info("%d injection point(s) on %d page(s)", len(self._points), len(self._pages()))
+        return self._points
 
-                    try:
-                        if method == "post":
-                            test_response = self.session.post(
-                                self._make_absolute_url(action),
-                                data=test_params,
-                                timeout=self.timeout,
-                            )
-                        else:
-                            test_response = self.session.get(
-                                self._make_absolute_url(action),
-                                params=test_params,
-                                timeout=self.timeout,
-                            )
+    def _run_probe(self, probe: Any) -> list[dict[str, Any]]:
+        hits: list[dict[str, Any]] = []
+        for point in self.injection_points():
+            if point.method == "POST" and not self.allow_forms:
+                self.skipped_post.add((point.url, point.param))
+                continue
+            try:
+                hit = probe(self.session, point, self.timeout)
+            except http.RequestCancelled:
+                raise
+            except requests.RequestException as exc:
+                log.debug("probe failed on %s %s: %s", point.url, point.param, exc)
+                continue
+            if hit:
+                hits.append(hit)
+        self._note_skipped_forms()
+        return hits
 
-                        # Look for SQL error signatures in the response
-                        sql_errors = [
-                            r"sql",
-                            r"mysql",
-                            r"database",
-                            r"syntax",
-                            r"you have an error",
-                            r"unclosed quotation",
-                            r"odbc",
-                            r"ora-",
-                            r"postgresql",
-                        ]
+    def _note_skipped_forms(self) -> None:
+        if not self.skipped_post:
+            return
+        note = (
+            f"{len(self.skipped_post)} POST form field(s) were not tested because form "
+            "submission is off (use --allow-form-submission on a test system)."
+        )
+        self.results["warnings"] = [
+            w for w in self.results["warnings"] if "POST form field(s) were not tested" not in w
+        ] + [note]
 
-                        response_text = test_response.text.lower()
-                        for error in sql_errors:
-                            if re.search(error, response_text, re.IGNORECASE):
-                                vulnerable_forms.append(
-                                    {
-                                        "form_action": action,
-                                        "method": method,
-                                        "payload": payload,
-                                        "parameters": list(params.keys()),
-                                    }
-                                )
-                                log.info(
-                                    "possible SQL injection: form %s with payload %r",
-                                    action,
-                                    payload[:20],
-                                )
-                                break
-
-                    except Exception as exc:
-                        log.debug("probe failed: %s", exc)
-                        continue
-
-            if vulnerable_forms:
-                self.results["common_vulns"].append(
-                    {
-                        "type": "POTENTIAL_SQL_INJECTION",
-                        "severity": "HIGH",
-                        "description": f"{len(vulnerable_forms)} form(s) returned database error signatures",
-                        "details": {
-                            "vulnerable_forms": vulnerable_forms,
-                            "payloads_used": test_payloads,
-                        },
-                        "risk": "SQL injection can let attackers read, change or delete database data.",
-                        "recommendation": "Use parameterized queries or prepared statements and validate input.",
-                    }
-                )
-                log.warning("%d form(s) with SQL error signatures", len(vulnerable_forms))
-            else:
-                log.info("no SQL error signatures")
-
-        except Exception as e:
-            log.info("SQL error signature check failed: %s", e)
+    def basic_sql_injection_check(self):
+        """Send a quote to each parameter and compare database errors with a harmless value."""
+        log.info("checking SQL error disclosure")
+        hits = self._run_probe(probes.probe_sql)
+        if hits:
+            self.results["common_vulns"].append(
+                {
+                    "type": "POTENTIAL_SQL_INJECTION",
+                    "severity": "HIGH",
+                    "description": f"{len(hits)} parameter(s) return a database error after a quote",
+                    "details": {
+                        "points": [f"{h['method']} {h['url']} [{h['parameter']}]" for h in hits],
+                        "signatures": sorted({sig for h in hits for sig in h["signatures"]}),
+                    },
+                    "risk": "Database errors after a quote usually mean input reaches SQL unescaped.",
+                    "recommendation": "Use parameterised queries and hide database errors from users.",
+                    "location": hits[0]["url"],
+                }
+            )
+            log.warning("%d parameter(s) with SQL error disclosure", len(hits))
+        else:
+            log.info("no SQL error disclosure")
 
     def check_cors_configuration(self):
         """Check whether CORS allows any origin or reflects the request origin."""
@@ -469,231 +451,24 @@ class AdvancedScanner:
             log.info("CORS check failed: %s", e)
 
     def basic_xss_scan(self):
-        """Send harmless marker payloads and check whether they are reflected unencoded."""
-        xss_payloads = [
-            '<script>alert("XSS")</script>',
-            '<img src=x onerror=alert("XSS")>',
-            '<svg onload=alert("XSS")>',
-            "\" onmouseover=\"alert('XSS')",
-            "' onfocus='alert(\"XSS\")",
-            'javascript:alert("XSS")',
-            '<body onload=alert("XSS")>',
-            '<iframe src="javascript:alert(`XSS`)">',
-        ]
-
+        """Reflect a random marker with " ' < and report it only where the context is breakable."""
         log.info("checking reflected XSS")
-
-        # Collect parameters that can carry input
-        injection_points = self._collect_injection_points()
-
-        log.info("%d injection point(s) found", len(injection_points))
-
-        found_xss = []
-
-        for i, point in enumerate(injection_points[:15]):  # test at most 15 points
-            point_type, url, param_name, _param_value = point
-
-            if i % 5 == 0:
-                log.debug("testing point %d/%d", i + 1, min(15, len(injection_points)))
-
-            for payload in xss_payloads[:3]:  # first 3 payloads only
-                try:
-                    if point_type == "GET":
-                        params = {param_name: payload}
-                        response = self.session.get(url, params=params, timeout=self.timeout)
-                    elif point_type == "POST":
-                        data = {param_name: payload}
-                        response = self.session.post(url, data=data, timeout=self.timeout)
-                    else:
-                        continue
-
-                    # Is the payload reflected as-is?
-                    if payload in response.text:
-                        found_xss.append(
-                            {
-                                "type": point_type,
-                                "url": url,
-                                "parameter": param_name,
-                                "payload": payload,
-                                "response_preview": response.text[:100],
-                            }
-                        )
-                        log.warning("reflected XSS: %s on %s", param_name, url)
-                        break  # one hit per point is enough
-
-                except Exception as exc:
-                    log.debug("probe failed: %s", exc)
-                    continue
-
-        if found_xss:
-            self.results["xss_vulnerabilities"] = found_xss
-            log.warning("%d reflected XSS point(s)", len(found_xss))
+        hits = self._run_probe(probes.probe_xss)
+        self.results["xss_vulnerabilities"] = hits
+        if hits:
+            log.warning("%d reflected XSS point(s)", len(hits))
         else:
             log.info("no reflected XSS")
 
-    def _collect_injection_points(self) -> list[tuple]:
-        """Collect query and form parameters that can carry input."""
-        injection_points = []
-
-        try:
-            # 1. Query parameters of the target URL
-            parsed_url = urllib.parse.urlparse(self.target_url)
-            query_params = urllib.parse.parse_qs(parsed_url.query)
-
-            for param in query_params:
-                injection_points.append(("GET", self.target_url, param, query_params[param][0]))
-
-            # 2. Form fields
-            response = self.session.get(self.target_url, timeout=self.timeout)
-            soup = BeautifulSoup(response.text, "html.parser")
-
-            # Forms
-            forms = soup.find_all("form")
-            for form in forms:
-                action = form.get("action", "")
-                method = form.get("method", "get").lower()
-                form_url = self._make_absolute_url(action)
-
-                inputs = form.find_all("input")
-                for inp in inputs:
-                    name = inp.get("name")
-                    if name and inp.get("type") not in ["submit", "button", "hidden"]:
-                        value = inp.get("value", "")
-                        injection_points.append((method.upper(), form_url, name, value))
-
-            # 3. Links with query parameters
-            links = soup.find_all("a", href=True)
-            for link in links:
-                href = link["href"]
-                if "?" in href:
-                    full_url = self._make_absolute_url(href)
-                    parsed = urllib.parse.urlparse(full_url)
-                    params = urllib.parse.parse_qs(parsed.query)
-
-                    for param in params:
-                        injection_points.append(("GET", full_url, param, params[param][0]))
-
-        except Exception as exc:
-            log.debug("could not collect injection points: %s", exc)
-
-        return injection_points
-
     def open_redirect_scan(self):
-        """Check redirect-like parameters for redirects to an external domain."""
-
-        test_urls = [
-            "https://evil.com",
-            "http://evil.com",
-            "//evil.com",
-            "/\\evil.com",
-            "javascript:alert(1)",
-        ]
-
+        """Point redirect-like parameters at a .invalid host and read the Location header."""
         log.info("checking open redirect")
-
-        # Collect redirect-like parameters
-        redirect_points = self._collect_redirect_points()
-
-        log.info("%d redirect parameter(s) found", len(redirect_points))
-
-        found_redirects = []
-
-        for point in redirect_points[:10]:  # test at most 10
-            param_type, url, param_name, _original_value = point
-
-            for test_url in test_urls[:2]:  # first 2 targets only
-                try:
-                    if param_type == "GET":
-                        params = {param_name: test_url}
-                        response = self.session.get(
-                            url, params=params, timeout=self.timeout, allow_redirects=False
-                        )
-                    elif param_type == "POST":
-                        data = {param_name: test_url}
-                        response = self.session.post(
-                            url, data=data, timeout=self.timeout, allow_redirects=False
-                        )
-                    else:
-                        continue
-
-                    # Redirect response?
-                    if response.status_code in [301, 302, 303, 307, 308]:
-                        location = response.headers.get("Location", "")
-
-                        # Does it point to the external test domain?
-                        if test_url in location or "evil.com" in location:
-                            found_redirects.append(
-                                {
-                                    "url": url,
-                                    "parameter": param_name,
-                                    "payload": test_url,
-                                    "redirect_location": location,
-                                    "status_code": response.status_code,
-                                }
-                            )
-                            log.info("open redirect: %s -> %s", param_name, location[:50])
-                            break
-
-                except Exception as exc:
-                    log.debug("probe failed: %s", exc)
-                    continue
-
-        if found_redirects:
-            self.results["open_redirects"] = found_redirects
-            log.warning("%d open redirect(s)", len(found_redirects))
+        hits = self._run_probe(probes.probe_redirect)
+        self.results["open_redirects"] = hits
+        if hits:
+            log.warning("%d open redirect(s)", len(hits))
         else:
             log.info("no open redirect")
-
-    def _collect_redirect_points(self) -> list[tuple]:
-        """Collect parameters whose names suggest a redirect target."""
-        redirect_points = []
-
-        try:
-            response = self.session.get(self.target_url, timeout=self.timeout)
-            soup = BeautifulSoup(response.text, "html.parser")
-
-            # 1. Query parameters of the target URL
-            parsed_url = urllib.parse.urlparse(self.target_url)
-            query_params = urllib.parse.parse_qs(parsed_url.query)
-
-            redirect_keywords = ["url", "redirect", "next", "return", "goto", "target"]
-            for param in query_params:
-                if any(keyword in param.lower() for keyword in redirect_keywords):
-                    redirect_points.append(("GET", self.target_url, param, query_params[param][0]))
-
-            # 2. Form fields
-            forms = soup.find_all("form")
-            for form in forms:
-                action = form.get("action", "")
-                method = form.get("method", "get").lower()
-                form_url = self._make_absolute_url(action)
-
-                inputs = form.find_all("input")
-                for inp in inputs:
-                    name = inp.get("name")
-                    if name:
-                        name_lower = name.lower()
-                        if any(keyword in name_lower for keyword in redirect_keywords):
-                            value = inp.get("value", "")
-                            redirect_points.append((method.upper(), form_url, name, value))
-
-            # 3. Links
-            links = soup.find_all("a", href=True)
-            for link in links:
-                href = link["href"]
-                if "?" in href:
-                    full_url = self._make_absolute_url(href)
-                    parsed = urllib.parse.urlparse(full_url)
-                    params = urllib.parse.parse_qs(parsed.query)
-
-                    for param in params:
-                        if any(keyword in param.lower() for keyword in redirect_keywords):
-                            redirect_points.append(("GET", full_url, param, params[param][0]))
-
-        except Exception as exc:
-            log.debug("could not collect redirect points: %s", exc)
-
-        return redirect_points
 
     def directory_listing_scan(self):
         """Check common directories for auto-generated index pages."""

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from urllib.parse import urldefrag, urljoin, urlparse
@@ -200,6 +201,7 @@ def crawl(
     respect_robots: bool = True,
     delay: float = 0.0,
     timeout: float = 10.0,
+    renderer: Callable[[str], Any] | None = None,
 ) -> CrawlResult:
     """Crawl ``start_url`` breadth-first and return what was found.
 
@@ -209,6 +211,9 @@ def crawl(
         max_pages: upper bound on pages requested.
         respect_robots: skip URLs that robots.txt disallows for any user agent.
         delay: seconds to wait between requests.
+        renderer: optional callable (for example :class:`webaudit.core.browser.BrowserRenderer`)
+            that returns a rendered page with ``url``, ``status``, ``content_type`` and ``html``;
+            used instead of a plain GET so links built by JavaScript are found.
     """
     if max_depth < 0 or max_pages < 1:
         raise ValueError("max_depth must be >= 0 and max_pages >= 1")
@@ -230,28 +235,38 @@ def crawl(
         if delay and result.pages:
             time.sleep(delay)
         try:
-            response = session.get(url, timeout=timeout, allow_redirects=True)
-        except requests.exceptions.RequestException as exc:
+            if renderer is not None:
+                rendered = renderer(url)
+                final_url, status = _normalise(rendered.url), rendered.status
+                content_type, body = rendered.content_type, rendered.html
+            else:
+                response = session.get(url, timeout=timeout, allow_redirects=True)
+                final_url, status = _normalise(response.url), response.status_code
+                content_type = (
+                    response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                )
+                body = response.text if "html" in content_type else ""
+                result.set_cookies.extend((final_url, h) for h in _set_cookie_headers(response))
+        except http.RequestCancelled:
+            raise
+        except Exception as exc:  # requests or browser errors: skip the page
             log.debug("crawl request failed for %s: %s", url, exc)
             result.errors += 1
             continue
 
-        final_url = _normalise(response.url)
-        content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
-        result.set_cookies.extend((final_url, h) for h in _set_cookie_headers(response))
         page = PageInfo(
             url=final_url,
             depth=depth,
-            status=response.status_code,
+            status=status,
             content_type=content_type,
             params=sorted({p.split("=")[0] for p in urlparse(final_url).query.split("&") if p}),
         )
         result.pages.append(page)
-        log.info("crawled [%s] %s", response.status_code, final_url)
+        log.info("crawled [%s] %s", status, final_url)
 
         if "html" not in content_type or not _same_origin(final_url, start_url):
             continue
-        soup = BeautifulSoup(response.text, "html.parser")
+        soup = BeautifulSoup(body, "html.parser")
         page.title = soup.title.get_text(strip=True)[:200] if soup.title else ""
         page.forms = _parse_forms(soup, final_url)
         if depth >= max_depth:

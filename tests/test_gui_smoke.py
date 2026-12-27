@@ -81,3 +81,50 @@ def test_main_window_shows_a_result():
     assert hidden == window.table.rowCount() - 1
     window.close()
     app.processEvents()
+
+
+@pytest.mark.skipif(not _qt_can_start(), reason="Qt cannot start a QApplication here")
+def test_main_window_sorting_triage_and_history(tmp_path, monkeypatch):
+    monkeypatch.setenv("WEBAUDIT_HOME", str(tmp_path))
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication
+
+    from webaudit.gui.main_window import INDEX_ROLE, PAGES, MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    assert "History" in PAGES and window.stop_button.isHidden()
+    window.show_result(dict(SAMPLE))
+    total = len(window.active)
+
+    # Sorting by severity keeps every row pointing at its own finding.
+    window.table.sortItems(0, Qt.SortOrder.DescendingOrder)
+    window.table.selectRow(0)
+    picked = window._selected_finding()
+    index = window.table.item(0, 0).data(INDEX_ROLE)
+    assert picked is window.findings[index]
+
+    # A false-positive mark hides the finding, saves it and raises the score.
+    before = window.result["score"]
+    window._mark_selected("false_positive")
+    assert len(window.active) == total - 1
+    assert window.result["score"] >= before
+    hidden = sum(window.table.isRowHidden(r) for r in range(window.table.rowCount()))
+    assert hidden == 1
+    window.show_triaged.setChecked(True)
+    assert not any(window.table.isRowHidden(r) for r in range(window.table.rowCount()))
+    assert (tmp_path / "triage.json").exists()
+
+    # A finished scan is saved; the next scan of the same host marks new findings.
+    window._on_completed(dict(SAMPLE))
+    assert len(window.history.entries()) == 1
+    assert window.compared is False  # nothing earlier to compare with
+    second = dict(
+        SAMPLE, server="Apache/2.4.1", headers=dict(SAMPLE["headers"], **{"X-Frame-Options": None})
+    )
+    window._on_completed(second)
+    assert window.compared and window.new_ids
+    statuses = {window.table.item(r, 5).text() for r in range(window.table.rowCount())}
+    assert "New" in statuses
+    window.close()
+    app.processEvents()

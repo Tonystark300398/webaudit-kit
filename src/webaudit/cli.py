@@ -44,12 +44,45 @@ def _build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--advanced", action="store_true", help="add the active probes to any profile"
     )
+    safety = scan.add_argument_group("safety")
+    safety.add_argument(
+        "--allow-form-submission",
+        action="store_true",
+        help="let active probes submit POST forms (can create records or lock accounts; "
+        "use on test systems)",
+    )
+    safety.add_argument(
+        "--rate",
+        type=float,
+        default=10.0,
+        help="maximum requests per second (0 = unlimited); slows down further on 429/503",
+    )
+    safety.add_argument(
+        "--scope",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help="only send requests to these hosts (example.com, *.example.com, 10.0.0.0/24); "
+        "repeatable",
+    )
+    safety.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="do not ask for confirmation before submitting forms",
+    )
 
     crawl = scan.add_argument_group("crawling")
     crawl.add_argument("--crawl", action="store_true", help="crawl the site (on in standard/full)")
     crawl.add_argument("--depth", type=int, default=2, help="links to follow from the start page")
     crawl.add_argument("--max-pages", type=int, default=50, help="maximum pages to request")
     crawl.add_argument("--delay", type=float, default=0.0, help="seconds between crawl requests")
+    crawl.add_argument(
+        "--render-js",
+        action="store_true",
+        help="crawl with headless Chromium to find links built by JavaScript "
+        "(needs the [browser] extra)",
+    )
     crawl.add_argument(
         "--ignore-robots", action="store_true", help="crawl paths that robots.txt disallows"
     )
@@ -94,6 +127,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "-f", "--format", choices=FORMATS, default="text", help="text prints a summary"
     )
     out.add_argument("-o", "--output", help="write the report to this file")
+    out.add_argument(
+        "--baseline",
+        metavar="REPORT.json",
+        help="compare with an earlier JSON report; only new findings count for --fail-on",
+    )
+    out.add_argument(
+        "--triage",
+        metavar="FILE",
+        help="triage file with findings marked false positive or accepted; they are hidden",
+    )
     out.add_argument(
         "--fail-on",
         choices=("high", "medium", "low", "info", "never"),
@@ -146,7 +189,14 @@ def _print_summary(result: dict[str, Any]) -> None:
         print(f"Pages crawled:  {len(pages)}")
     if result.get("templates_run"):
         print(f"Templates run:  {result['templates_run']}")
-    print(f"Security score: {result['score']}/100")
+    print(f"Risk score:     {result['score']}/100")
+    if result.get("requests_sent"):
+        rate = result.get("rate_limit")
+        limit = f", max {rate:g}/s" if rate else ""
+        print(f"Requests sent:  {result['requests_sent']}{limit}")
+    skipped = [w for w in (result.get("advanced") or {}).get("warnings", []) if "not tested" in w]
+    for warning in skipped:
+        print(f"Note:           {warning}")
     print(
         "Findings:       " + ", ".join(f"{n} {level.value.lower()}" for level, n in counts.items())
     )
@@ -179,25 +229,67 @@ def _options(args: argparse.Namespace) -> Any:
     options.cookies = not args.no_cookies
     options.auth_headers = parse_headers(args.header)
     options.auth_cookies = parse_cookies(args.cookie)
+    options.allow_form_submission = args.allow_form_submission
+    options.render_js = args.render_js
+    if args.rate < 0:
+        raise ValueError("--rate must be 0 (unlimited) or more")
+    options.rate = args.rate or None
+    options.scope = list(args.scope)
     return options
 
 
+def _confirm_forms(args: argparse.Namespace, options: Any) -> bool:
+    if not (options.advanced and options.allow_form_submission) or args.yes:
+        return True
+    print(
+        "Form submission is on: active probes will submit POST forms on "
+        f"{args.target}. This can create records, send messages or lock accounts.",
+        file=sys.stderr,
+    )
+    if not sys.stdin.isatty():
+        print("Refusing without a terminal; add --yes to confirm.", file=sys.stderr)
+        return False
+    try:
+        return input("Continue? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:  # stdin is a null device that still reports a terminal (Windows NUL)
+        print("\nNo answer; add --yes to confirm.", file=sys.stderr)
+        return False
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
+    from webaudit.core import baseline, triage
+    from webaudit.core.browser import BrowserUnavailable
     from webaudit.core.findings import Severity, collect_findings
-    from webaudit.core.runner import run_scan
+    from webaudit.core.runner import ScanCancelled, run_scan
     from webaudit.core.scan import ScanError
     from webaudit.core.templates import TemplateError
 
     try:
         options = _options(args)
-    except ValueError as exc:
+        old = baseline.load_baseline(args.baseline) if args.baseline else None
+        decisions = triage.TriageStore(args.triage) if args.triage else None
+    except (ValueError, triage.TriageError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    if not _confirm_forms(args, options):
         return 2
     try:
         result = run_scan(args.target, options)
-    except (ScanError, TemplateError) as exc:
+    except (ScanError, TemplateError, BrowserUnavailable) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
+    except (KeyboardInterrupt, ScanCancelled):
+        print("Scan stopped.", file=sys.stderr)
+        return 130
+    if decisions is not None:
+        from webaudit.core.scoring import risk_score
+
+        result["triage"] = decisions.as_dict()
+        result["score"] = risk_score(collect_findings(result))
+    findings = collect_findings(result)
+    if old is not None:
+        comparison = baseline.compare(findings, old)
+        result["baseline"] = {"file": args.baseline, **comparison.to_dict()}
 
     if args.format == "text" and not args.output:
         _print_summary(result)
@@ -221,9 +313,21 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             return 1
         print(f"Report written: {args.output}", file=sys.stderr)
 
+    if old is not None:
+        new_ids = set(result["baseline"]["new"])
+        print(
+            f"Baseline: {len(new_ids)} new, {result['baseline']['unchanged']} unchanged, "
+            f"{len(result['baseline']['fixed'])} fixed",
+            file=sys.stderr,
+        )
     if args.fail_on != "never":
+        from webaudit.core.scoring import fingerprint
+
         threshold = Severity(args.fail_on.capitalize()).rank
-        if any(f.severity.rank <= threshold for f in collect_findings(result)):
+        counted = collect_findings(result)
+        if old is not None:
+            counted = [f for f in counted if fingerprint(f) in new_ids]
+        if any(f.severity.rank <= threshold for f in counted):
             return 3
     return 0
 

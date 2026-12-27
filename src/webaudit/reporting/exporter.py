@@ -17,6 +17,7 @@ from typing import Any
 from webaudit import __version__
 from webaudit.core import owasp
 from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
+from webaudit.core.scoring import fingerprint
 
 log = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ class ReportExporter:
         payload = {
             "tool": f"webaudit-kit {__version__}",
             "summary": self._summary(),
-            "findings": [f.to_dict() for f in self.findings],
+            "findings": [{**f.to_dict(), "fingerprint": fingerprint(f)} for f in self.findings],
             "security_headers": self.scan_results.get("headers", {}),
             "raw": self.scan_results,
         }
