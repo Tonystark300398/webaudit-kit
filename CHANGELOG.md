@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.1] - 2026-12-27
+
+### Fixed
+- Desktop app: the Security score ring was cut off at the bottom and its rating overlapped
+  the score on short windows or scaled displays. The ring now scales from its real size,
+  shows the score with "/ 100" and a coloured rating inside, and a findings summary
+  (for example "7 findings · 1 high") below. The Dashboard scrolls instead of squeezing.
+
 ## [2.6.0] - 2026-12-27
 
 ### Added
