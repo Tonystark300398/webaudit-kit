@@ -30,6 +30,7 @@ dynamic = ["version"]
 [project.optional-dependencies]
 gui = ["PyQt6>=6.7"]
 pdf = ["reportlab>=4.0"]
+browser = ["playwright>=1.45"]
 all = ["webaudit-kit[gui,pdf]"]
 dev = [
     "webaudit-kit[all]",

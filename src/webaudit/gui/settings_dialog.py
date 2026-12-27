@@ -1,4 +1,4 @@
-"""Scan settings: crawl limits, extra template folder and authentication."""
+"""Scan settings: safety limits, crawl limits, extra template folder and authentication."""
 
 from __future__ import annotations
 
@@ -40,6 +40,31 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(14)
 
+        safety_box = QGroupBox("Safety")
+        safety = QFormLayout(safety_box)
+        self.rate = QDoubleSpinBox()
+        self.rate.setRange(0, 100)
+        self.rate.setDecimals(1)
+        self.rate.setSuffix(" req/s")
+        self.rate.setSpecialValueText("Unlimited")
+        self.rate.setValue(settings.rate or 0)
+        self.rate.setToolTip("Slows down further when the server answers 429 or 503.")
+        self.scope = QLineEdit(", ".join(settings.scope))
+        self.scope.setPlaceholderText("Optional: example.com, *.example.com, 10.0.0.0/24")
+        self.scope.setToolTip("When set, requests to any other host are blocked.")
+        self.forms = QCheckBox("Allow active probes to submit POST forms")
+        self.forms.setChecked(settings.allow_form_submission)
+        forms_note = QLabel(
+            "Can create records, send messages or lock accounts. Use on test systems only."
+        )
+        forms_note.setObjectName("Muted")
+        forms_note.setWordWrap(True)
+        safety.addRow("Maximum request rate", self.rate)
+        safety.addRow("Allowed hosts", self.scope)
+        safety.addRow("", self.forms)
+        safety.addRow("", forms_note)
+        layout.addWidget(safety_box)
+
         crawl_box = QGroupBox("Crawling (Standard and Full scans)")
         crawl = QFormLayout(crawl_box)
         self.depth = QSpinBox()
@@ -55,10 +80,13 @@ class SettingsDialog(QDialog):
         self.delay.setValue(settings.crawl_delay)
         self.robots = QCheckBox("Respect robots.txt")
         self.robots.setChecked(settings.respect_robots)
+        self.render_js = QCheckBox("Render JavaScript with headless Chromium (needs [browser])")
+        self.render_js.setChecked(settings.render_js)
         crawl.addRow("Maximum depth", self.depth)
         crawl.addRow("Maximum pages", self.pages)
         crawl.addRow("Delay between requests", self.delay)
         crawl.addRow("", self.robots)
+        crawl.addRow("", self.render_js)
         layout.addWidget(crawl_box)
 
         tpl_box = QGroupBox("Detection templates")
@@ -113,6 +141,7 @@ class SettingsDialog(QDialog):
             folder = self.template_dir.text().strip()
             if folder:
                 load_templates([folder], include_builtin=False)
+            scope = [h.strip() for h in self.scope.text().replace(";", ",").split(",") if h.strip()]
         except (ValueError, TemplateError) as exc:
             QMessageBox.warning(self, "Invalid settings", str(exc))
             return
@@ -125,6 +154,10 @@ class SettingsDialog(QDialog):
             template_dirs=[folder] if folder else [],
             auth_headers=headers,
             auth_cookies=cookies,
+            rate=self.rate.value() or None,
+            scope=scope,
+            allow_form_submission=self.forms.isChecked(),
+            render_js=self.render_js.isChecked(),
         )
         self.accept()
 

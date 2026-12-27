@@ -4,6 +4,44 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-27
+
+### Added
+- **Safer active scans.** POST forms are no longer submitted by default. Enable it with
+  `--allow-form-submission` (asks for confirmation; `--yes` for scripts) or in the app's
+  Settings, which also asks before the scan starts. Skipped form fields are reported.
+- **Rate limiting.** Every request passes through one limiter (`--rate`, default 10 req/s,
+  `0` = unlimited) that slows down on `429`/`503` and honours `Retry-After`.
+- **Scope allow-list.** `--scope example.com --scope *.example.com --scope 10.0.0.0/24`
+  blocks requests (and redirects) to any other host; the target itself must match.
+- **Active probes on crawled pages.** Query parameters, links and forms on every crawled
+  page are tested, not only the start page (up to 20 pages and 40 parameters).
+- **Context-aware XSS.** A random marker with `" ' <` is reflected and reported only when
+  the characters needed to break out of the HTML text, attribute or script context come
+  back unencoded. SQL error detection is differential (an error must appear after a quote
+  and not after a harmless value) and uses specific database messages. Redirect probes use
+  a `.invalid` host.
+- **JavaScript crawling.** `--render-js` (or the Settings checkbox) renders pages in
+  headless Chromium through Playwright. Install with `pip install "webaudit-kit[browser]"`
+  and `python -m playwright install chromium`.
+- **Baseline comparison.** `--baseline old.json` reports new, unchanged and fixed findings;
+  `--fail-on` then counts only new findings. The app marks findings that are new since the
+  previous scan of the same host.
+- **Risk score from every finding.** 100 minus 20 per high, 8 per medium and 3 per low
+  rule, with repeats of the same rule costing a quarter. The old header score is kept as
+  `basic_score`.
+- **Triage.** Mark findings as false positive or accepted risk in the app (saved between
+  scans, hidden from reports and the score) or pass `--triage FILE` to the CLI. JSON reports
+  include a stable `fingerprint` per finding.
+- **Desktop app.** Sortable Findings table with a Status column, *Show marked* filter,
+  *Stop* button, a *History* page with saved scans, a note under the profile picker that
+  says what the profile sends, and safety settings (rate, allowed hosts, form submission,
+  JavaScript rendering). SARIF export from the app.
+
+### Changed
+- The Quick, Standard and Full profiles keep their checks, but Full no longer posts forms
+  unless enabled. Documentation describes exactly what each profile sends.
+
 ## [2.3.0] - 2026-12-27
 
 ### Added

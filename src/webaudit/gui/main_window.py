@@ -43,8 +43,17 @@ from PyQt6.QtWidgets import (
 from webaudit import __version__
 from webaudit.core import owasp
 from webaudit.core.checks import SECURITY_HEADERS
-from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
+from webaudit.core.findings import (
+    Finding,
+    Severity,
+    collect_findings,
+    fingerprint,
+    severity_counts,
+)
+from webaudit.core.history import History
 from webaudit.core.runner import ScanOptions
+from webaudit.core.scoring import risk_score
+from webaudit.core.triage import LABELS, TriageError, TriageStore, data_dir
 from webaudit.gui import theme
 from webaudit.gui.settings_dialog import SettingsDialog
 from webaudit.gui.widgets import (
@@ -55,7 +64,13 @@ from webaudit.gui.widgets import (
     StatCard,
     panel,
 )
-from webaudit.gui.workers import PROFILES, QtLogHandler, ScanThread, build_options
+from webaudit.gui.workers import (
+    PROFILE_NOTES,
+    PROFILES,
+    QtLogHandler,
+    ScanThread,
+    build_options,
+)
 from webaudit.reporting.exporter import ExportError, ReportExporter, score_label
 
 HEADER_NOTES = {
@@ -72,8 +87,22 @@ PAGES = (
     "Site map",
     "Headers",
     "TLS & cookies",
+    "History",
     "Activity log",
 )
+
+INDEX_ROLE = Qt.ItemDataRole.UserRole
+SORT_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+class _SortItem(QTableWidgetItem):
+    """Table item that sorts by SORT_ROLE when set (severity rank, numbers)."""
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        mine, theirs = self.data(SORT_ROLE), other.data(SORT_ROLE)
+        if mine is not None and theirs is not None:
+            return bool(mine < theirs)
+        return super().__lt__(other)
 
 
 def _brush(hex_color: str) -> QBrush:
@@ -110,8 +139,9 @@ class AuthorisationDialog(QDialog):
         title.setStyleSheet("font-size: 12pt; font-weight: 600;")
         text = QLabel(
             f"You are about to scan <b>{html.escape(target)}</b>.<br><br>"
-            "Active probes send crafted requests (for example harmless XSS and open-redirect "
-            "markers). Scanning systems without permission may be illegal."
+            "Standard scans request many pages and sensitive paths. Full scans send "
+            "attack-like strings to parameters and, if enabled in Settings, submit forms. "
+            "Scanning systems without permission may be illegal."
         )
         text.setWordWrap(True)
         self.confirm = QCheckBox("I own this target or have written permission to test it")
@@ -141,6 +171,15 @@ class MainWindow(QMainWindow):
         self.authorised_targets: set[str] = set()
         self.profile_label = PROFILES[0][0]
         self.settings = ScanOptions()
+        self.active: list[Finding] = []  # findings not marked false positive / accepted
+        self.new_ids: set[str] = set()
+        self.compared = False
+        self.history = History()
+        try:
+            self.triage = TriageStore()
+        except TriageError as exc:
+            logging.getLogger(__name__).warning("%s; starting with an empty triage file", exc)
+            self.triage = TriageStore(data_dir() / "triage-new.json")
 
         root = QWidget()
         root.setObjectName("Root")
@@ -165,6 +204,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._build_sitemap())
         self.stack.addWidget(self._build_headers())
         self.stack.addWidget(self._build_tls_cookies())
+        self.stack.addWidget(self._build_history())
         self.stack.addWidget(self._build_log())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
@@ -175,16 +215,21 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_status_bar()
         self._install_log_handler()
+        self._update_profile_note()
         self._render()
+        self._render_history()
 
     # ------------------------------------------------------------------ layout
 
     def _build_top_bar(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName("TopBar")
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(18, 12, 18, 12)
+        column = QVBoxLayout(bar)
+        column.setContentsMargins(18, 12, 18, 8)
+        column.setSpacing(6)
+        layout = QHBoxLayout()
         layout.setSpacing(10)
+        column.addLayout(layout)
 
         brand = QLabel("webaudit")
         brand.setObjectName("Brand")
@@ -208,9 +253,8 @@ class MainWindow(QMainWindow):
         for label, _checks in PROFILES:
             self.profile.addItem(label)
         self.profile.setMinimumWidth(250)
-        self.profile.setToolTip(
-            "Quick scan sends ordinary requests only. Other profiles send active probes."
-        )
+        self.profile.setToolTip("What each profile sends is shown below the bar.")
+        self.profile.currentIndexChanged.connect(self._update_profile_note)
         layout.addWidget(self.profile)
 
         self.scan_button = QPushButton("Start scan")
@@ -218,6 +262,12 @@ class MainWindow(QMainWindow):
         self.scan_button.setMinimumWidth(110)
         self.scan_button.clicked.connect(self.start_scan)
         layout.addWidget(self.scan_button)
+
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.setToolTip("Stop the scan; requests not yet sent are skipped")
+        self.stop_button.clicked.connect(self.stop_scan)
+        self.stop_button.hide()
+        layout.addWidget(self.stop_button)
 
         self.settings_button = QPushButton("Settings")
         self.settings_button.setToolTip("Crawl limits, template folder and authentication")
@@ -227,7 +277,30 @@ class MainWindow(QMainWindow):
         self.export_button = QPushButton("Export report")
         self.export_button.clicked.connect(self.export_report)
         layout.addWidget(self.export_button)
+
+        self.profile_note = QLabel("")
+        self.profile_note.setObjectName("Muted")
+        column.addWidget(self.profile_note)
         return bar
+
+    def _update_profile_note(self, *_args: object) -> None:
+        kind, text = PROFILE_NOTES[self.profile.currentIndex()]
+        forms = self.settings.allow_form_submission and kind == "active"
+        if forms:
+            text = "Sends attack-like strings and SUBMITS POST FORMS (enabled in Settings). " + (
+                "Use a test system."
+            )
+        color = theme.SEVERITY[
+            Severity.HIGH if forms else (Severity.MEDIUM if kind == "active" else Severity.INFO)
+        ]
+        label = "Active" if kind == "active" else "Passive"
+        rate = f"{self.settings.rate:g} req/s" if self.settings.rate else "no rate limit"
+        scope = f" · scope: {', '.join(self.settings.scope)}" if self.settings.scope else ""
+        self.profile_note.setText(
+            f"<span style='color:{color};font-weight:600'>{label}</span>"
+            f" &nbsp;{html.escape(text)} &nbsp;<span style='color:{theme.MUTED}'>"
+            f"({rate}{html.escape(scope)})</span>"
+        )
 
     def _page(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()
@@ -319,16 +392,20 @@ class MainWindow(QMainWindow):
         for category in owasp.CATEGORIES:
             self.owasp_filter.addItem(f"{category.code} {category.name}", category.code)
         self.owasp_filter.currentIndexChanged.connect(self._apply_filter)
+        self.show_triaged = QCheckBox("Show marked")
+        self.show_triaged.setToolTip("Also list findings marked false positive or accepted risk")
+        self.show_triaged.toggled.connect(self._apply_filter)
         self.finding_count = QLabel("")
         self.finding_count.setObjectName("Muted")
         tools.addWidget(self.search, 1)
         tools.addWidget(self.sev_filter)
         tools.addWidget(self.owasp_filter)
+        tools.addWidget(self.show_triaged)
         tools.addWidget(self.finding_count)
         layout.addLayout(tools)
 
         split = QSplitter(Qt.Orientation.Vertical)
-        self.table = _table(["Severity", "OWASP", "Issue", "Category", "Location"])
+        self.table = _table(["Severity", "OWASP", "Issue", "Category", "Location", "Status"])
         self.table.setItemDelegateForColumn(0, SeverityDelegate(self.table))
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
@@ -336,13 +413,37 @@ class MainWindow(QMainWindow):
         hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         hh.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setColumnWidth(0, 110)
+        self.table.setSortingEnabled(True)
+        hh.setSortIndicatorShown(True)
         self.table.itemSelectionChanged.connect(self._show_detail)
         self.detail = QTextBrowser()
         self.detail.setOpenExternalLinks(True)
+        detail_box = QWidget()
+        detail_layout = QVBoxLayout(detail_box)
+        detail_layout.setContentsMargins(0, 0, 0, 0)
+        triage_row = QHBoxLayout()
+        self.mark_fp = QPushButton("Mark false positive")
+        self.mark_accepted = QPushButton("Accept risk")
+        self.mark_clear = QPushButton("Clear mark")
+        for button, status in (
+            (self.mark_fp, "false_positive"),
+            (self.mark_accepted, "accepted"),
+            (self.mark_clear, ""),
+        ):
+            button.setObjectName("Ghost")
+            button.setEnabled(False)
+            button.clicked.connect(lambda _=False, s=status: self._mark_selected(s))
+            triage_row.addWidget(button)
+        triage_note = QLabel("Marks are saved and hidden from later scans and reports.")
+        triage_note.setObjectName("Muted")
+        triage_row.addWidget(triage_note, 1)
+        detail_layout.addLayout(triage_row)
+        detail_layout.addWidget(self.detail, 1)
         split.addWidget(self.table)
-        split.addWidget(self.detail)
-        split.setSizes([420, 240])
+        split.addWidget(detail_box)
+        split.setSizes([420, 260])
         layout.addWidget(split, 1)
         return page
 
@@ -372,7 +473,7 @@ class MainWindow(QMainWindow):
         return page
 
     def _render_owasp(self) -> None:
-        rows = owasp.summarise(self.findings)
+        rows = owasp.summarise(self.active)
         self.owasp_table.setRowCount(len(rows))
         for row, summary in enumerate(rows):
             cells = (
@@ -451,6 +552,69 @@ class MainWindow(QMainWindow):
         hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.header_table, 1)
         return page
+
+    def _build_history(self) -> QWidget:
+        page, layout = self._page("History", "Earlier scans saved on this computer")
+        self.history_table = _table(["Time", "Target", "Risk score", "Findings"])
+        hh = self.history_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.history_table.cellDoubleClicked.connect(lambda row, _col: self._open_history(row))
+        layout.addWidget(self.history_table, 1)
+        row = QHBoxLayout()
+        self.history_info = QLabel("")
+        self.history_info.setObjectName("Muted")
+        row.addWidget(self.history_info, 1)
+        open_button = QPushButton("Open scan")
+        open_button.clicked.connect(lambda: self._open_history(self.history_table.currentRow()))
+        folder = QPushButton("Open folder")
+        folder.setObjectName("Ghost")
+        folder.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.history.folder)))
+        )
+        row.addWidget(open_button)
+        row.addWidget(folder)
+        layout.addLayout(row)
+        return page
+
+    def _render_history(self) -> None:
+        self._history_entries = self.history.entries()
+        self.history_table.setRowCount(len(self._history_entries))
+        for row, entry in enumerate(self._history_entries):
+            cells = (entry.time, entry.url, f"{entry.score:g}", str(entry.findings))
+            for col, text in enumerate(cells):
+                self.history_table.setItem(row, col, QTableWidgetItem(text))
+        self.history_info.setText(
+            f"{len(self._history_entries)} saved scan(s) in {self.history.folder}"
+            if self._history_entries
+            else "Finished scans are saved here automatically."
+        )
+
+    def _open_history(self, row: int) -> None:
+        entries = getattr(self, "_history_entries", [])
+        if not 0 <= row < len(entries):
+            return
+        try:
+            result = History.load(entries[row].path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Open scan", f"Could not open the saved scan: {exc}")
+            return
+        self.profile_label = f"Saved scan ({entries[row].time})"
+        self.show_result(result)
+        self.nav.setCurrentRow(PAGES.index("Dashboard"))
+        self.status.setText(f"Opened saved scan of {entries[row].url}.")
+
+    def _previous_result(self, url: str) -> dict[str, Any] | None:
+        host = urlparse(url).hostname
+        for entry in self.history.entries():
+            if urlparse(entry.url).hostname == host:
+                try:
+                    return History.load(entry.path)
+                except (OSError, ValueError):
+                    return None
+        return None
 
     def _build_log(self) -> QWidget:
         page, layout = self._page("Activity log", "What the scanner is doing, as it happens")
@@ -536,15 +700,34 @@ class MainWindow(QMainWindow):
         label, preset = PROFILES[self.profile.currentIndex()]
         self.profile_label = label
         options = build_options(preset, self.settings)
+        if options.advanced and options.allow_form_submission:
+            answer = QMessageBox.warning(
+                self,
+                "Form submission is on",
+                f"Active probes will submit POST forms on {target}. This can create records, "
+                "send messages or lock accounts.\n\nContinue only on a test system or with "
+                "the owner's approval.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         auth = " (authenticated)" if options.auth_headers or options.auth_cookies else ""
         self.log_view.appendPlainText(f"--- {label}{auth}: {target} ---")
         self.thread = ScanThread(target, options)
         self.thread.progress.connect(self.status.setText)
         self.thread.completed.connect(self._on_completed)
         self.thread.failed.connect(self._on_failed)
+        self.thread.cancelled.connect(self._on_cancelled)
         self.thread.finished.connect(self._on_finished)
         self._set_busy(True)
         self.thread.start()
+
+    def stop_scan(self) -> None:
+        if self.thread and self.thread.isRunning():
+            self.thread.stop()
+            self.stop_button.setEnabled(False)
+            self.status.setText("Stopping after the current request...")
 
     def edit_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
@@ -552,6 +735,7 @@ class MainWindow(QMainWindow):
             self.settings = dialog.settings()
             auth = bool(self.settings.auth_headers or self.settings.auth_cookies)
             self.settings_button.setText("Settings (auth)" if auth else "Settings")
+            self._update_profile_note()
             self.status.setText("Scan settings saved.")
 
     def new_scan(self) -> None:
@@ -559,6 +743,9 @@ class MainWindow(QMainWindow):
             return
         self.result = None
         self.findings = []
+        self.active = []
+        self.new_ids = set()
+        self.compared = False
         self.target_input.clear()
         self.target_input.setFocus()
         self._render()
@@ -574,12 +761,13 @@ class MainWindow(QMainWindow):
             self,
             "Export report",
             default,
-            "HTML report (*.html);;PDF report (*.pdf);;JSON (*.json);;Plain text (*.txt)",
+            "HTML report (*.html);;PDF report (*.pdf);;JSON (*.json);;Plain text (*.txt);;"
+            "SARIF (*.sarif)",
         )
         if not path:
             return
         fmt = os.path.splitext(path)[1].lstrip(".").lower()
-        if fmt not in ("html", "pdf", "json", "txt"):
+        if fmt not in ("html", "pdf", "json", "txt", "sarif"):
             fmt, path = "html", path + ".html"
         try:
             ReportExporter(self.result).export_report(path, fmt)
@@ -604,6 +792,8 @@ class MainWindow(QMainWindow):
     def _set_busy(self, busy: bool) -> None:
         self.scan_button.setEnabled(not busy)
         self.scan_button.setText("Scanning..." if busy else "Start scan")
+        self.stop_button.setVisible(busy)
+        self.stop_button.setEnabled(busy)
         self.target_input.setEnabled(not busy)
         self.profile.setEnabled(not busy)
         self.export_button.setEnabled(not busy)
@@ -611,12 +801,23 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(busy)
 
     def _on_completed(self, result: dict[str, Any]) -> None:
-        self.show_result(result)
-        counts = severity_counts(self.findings)
+        previous = self._previous_result(str(result.get("url", "")))
+        self.show_result(result, previous)
+        try:
+            self.history.save(result, len(self.active))
+        except OSError as exc:
+            logging.getLogger(__name__).warning("could not save the scan to history: %s", exc)
+        self._render_history()
+        counts = severity_counts(self.active)
+        new = f", {len(self.new_ids)} new since the last scan" if self.compared else ""
         self.status.setText(
-            f"Scan finished: {len(self.findings)} findings "
-            f"({counts[Severity.HIGH]} high, {counts[Severity.MEDIUM]} medium)."
+            f"Scan finished: {len(self.active)} findings "
+            f"({counts[Severity.HIGH]} high, {counts[Severity.MEDIUM]} medium){new}."
         )
+
+    def _on_cancelled(self) -> None:
+        self.status.setText("Scan stopped. No results were saved.")
+        self.log_view.appendPlainText("--- scan stopped by the user ---")
 
     def _on_failed(self, message: str) -> None:
         self.status.setText(message)
@@ -625,17 +826,52 @@ class MainWindow(QMainWindow):
     def _on_finished(self) -> None:
         self._set_busy(False)
 
-    def show_result(self, result: dict[str, Any]) -> None:
-        """Display a scan result (also used by tests and for screenshots)."""
+    def show_result(self, result: dict[str, Any], previous: dict[str, Any] | None = None) -> None:
+        """Display a scan result (also used by tests and for screenshots).
+
+        With ``previous`` (an earlier scan of the same host), findings that were not
+        in it are marked New.
+        """
         self.result = result
-        self.findings = collect_findings(result)
+        self.compared = previous is not None
+        self.new_ids = set()
+        if previous is not None:
+            old = {fingerprint(f) for f in collect_findings(previous, include_triaged=True)}
+            current = collect_findings(result, include_triaged=True)
+            self.new_ids = {fingerprint(f) for f in current} - old
+        self._apply_triage()
+
+    def _apply_triage(self) -> None:
+        """Recompute findings, hidden marks and the risk score from the triage store."""
+        if self.result is None:
+            return
+        self.result["triage"] = self.triage.as_dict()
+        self.findings = collect_findings(self.result, include_triaged=True)
+        self.active = collect_findings(self.result)
+        self.result["score"] = risk_score(self.active)
         self._render()
+
+    def _selected_finding(self) -> Finding | None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return None
+        index = self.table.item(rows[0].row(), 0).data(INDEX_ROLE)
+        return self.findings[int(index)] if index is not None else None
+
+    def _mark_selected(self, status: str) -> None:
+        f = self._selected_finding()
+        if f is None or self.result is None:
+            return
+        self.triage.set(fingerprint(f), status, f.title, f.location)
+        label = LABELS.get(status, "unmarked")
+        self.status.setText(f"{f.title}: {label.lower() if status else label}.")
+        self._apply_triage()
 
     # ------------------------------------------------------------------ rendering
 
     def _render(self) -> None:
         r = self.result
-        counts = severity_counts(self.findings)
+        counts = severity_counts(self.active)
 
         self.ring.set_score(float(r["score"]) if r else None)
         self.rating.setText(score_label(float(r["score"])) if r else "No scan yet")
@@ -660,7 +896,7 @@ class MainWindow(QMainWindow):
             tile.set_count(counts[level])
         self.sev_bar.set_counts(counts)
 
-        top = self.findings[:6]
+        top = self.active[:6]
         self.top_table.setRowCount(len(top))
         for row, f in enumerate(top):
             for col, text in enumerate((f.severity.value, f.title, f.location)):
@@ -669,13 +905,24 @@ class MainWindow(QMainWindow):
         self.top_empty.setVisible(not top)
         self.top_empty.setText("No findings." if r else "Enter a target above and start a scan.")
 
+        self.table.setSortingEnabled(False)
         self.table.setRowCount(len(self.findings))
         for row, f in enumerate(self.findings):
-            cells = (f.severity.value, f.owasp or "-", f.title, f.category, f.location)
+            mark = self.triage.status(fingerprint(f))
+            status = LABELS.get(mark, "") or ("New" if fingerprint(f) in self.new_ids else "")
+            cells = (f.severity.value, f.owasp or "-", f.title, f.category, f.location, status)
             for col, text in enumerate(cells):
-                item = QTableWidgetItem(text)
+                item = _SortItem(text)
                 item.setToolTip(text)
+                if col == 0:
+                    item.setData(INDEX_ROLE, row)
+                    item.setData(SORT_ROLE, f.severity.rank)
+                if mark:
+                    item.setForeground(_brush(theme.MUTED))
+                elif col == 5 and status == "New":
+                    item.setForeground(_brush(theme.ACCENT))
                 self.table.setItem(row, col, item)
+        self.table.setSortingEnabled(True)
         self._apply_filter()
         self.detail.setHtml(self._empty_detail())
         self._render_owasp()
@@ -701,9 +948,7 @@ class MainWindow(QMainWindow):
         self._render_tls_cookies()
 
         findings_row = PAGES.index("Findings")
-        self.nav.item(findings_row).setText(
-            f"Findings  ({len(self.findings)})" if r else "Findings"
-        )
+        self.nav.item(findings_row).setText(f"Findings  ({len(self.active)})" if r else "Findings")
 
     def _render_sitemap(self) -> None:
         crawl = (self.result or {}).get("crawl") or {}
@@ -798,33 +1043,49 @@ class MainWindow(QMainWindow):
         text = self.search.text().strip().lower()
         level = self.sev_filter.currentText()
         code = self.owasp_filter.currentData() or ""
+        show_marked = self.show_triaged.isChecked()
         shown = 0
-        for row, f in enumerate(self.findings):
+        for row in range(self.table.rowCount()):
+            index = self.table.item(row, 0).data(INDEX_ROLE)
+            f = self.findings[int(index)]
             haystack = " ".join((f.title, f.category, f.location, f.description)).lower()
             visible = (
                 (level == "All severities" or f.severity.value == level)
                 and (not code or f.owasp == code)
                 and text in haystack
+                and (show_marked or not self.triage.status(fingerprint(f)))
             )
             self.table.setRowHidden(row, not visible)
             shown += visible
-        total = len(self.findings)
-        self.finding_count.setText(f"{shown} of {total}" if total else "")
+        marked = len(self.findings) - len(self.active)
+        extra = f" · {marked} marked" if marked else ""
+        self.finding_count.setText(
+            f"{shown} of {len(self.findings)}{extra}" if self.findings else ""
+        )
 
     def _open_finding(self, row: int) -> None:
+        """Select the ``row``-th active finding (as listed on the dashboard)."""
         self.nav.setCurrentRow(PAGES.index("Findings"))
-        self.table.selectRow(row)
+        if not 0 <= row < len(self.active):
+            return
+        target = self.findings.index(self.active[row])
+        for table_row in range(self.table.rowCount()):
+            if self.table.item(table_row, 0).data(INDEX_ROLE) == target:
+                self.table.selectRow(table_row)
+                return
 
     def _empty_detail(self) -> str:
         msg = "Select a finding to see its details." if self.findings else "No findings to show."
         return f"<p style='color:{theme.MUTED}'>{msg}</p>"
 
     def _show_detail(self) -> None:
-        rows = self.table.selectionModel().selectedRows()
-        if not rows:
+        f = self._selected_finding()
+        for button in (self.mark_fp, self.mark_accepted, self.mark_clear):
+            button.setEnabled(f is not None)
+        if f is None:
             self.detail.setHtml(self._empty_detail())
             return
-        f = self.findings[rows[0].row()]
+        mark = LABELS.get(self.triage.status(fingerprint(f)), "")
         e = html.escape
         color = theme.SEVERITY[f.severity]
         evidence = "".join(f"<li><code>{e(x)}</code></li>" for x in f.evidence)
@@ -837,6 +1098,7 @@ class MainWindow(QMainWindow):
                 if f.owasp
                 else ""
             )
+            + (f" &middot; <b>{e(mark)}</b>" if mark else "")
             + "</p>"
             f"<p><b>Location</b><br><code>{e(f.location)}</code></p>"
             f"<p><b>Description</b><br>{e(f.description)}</p>"
@@ -851,9 +1113,11 @@ class MainWindow(QMainWindow):
             self,
             "Authorised use",
             "Only scan websites you own or have written permission to test.\n\n"
-            "The quick scan sends ordinary requests. Other profiles send active probes "
-            "(harmless XSS and open-redirect markers, form submissions with quote "
-            "characters, requests for sensitive paths).",
+            "Quick and Standard scans only read: they request pages, sensitive paths and "
+            "error URLs. Full scans send attack-like strings to parameters (XSS markers, "
+            "quotes, redirect targets). POST forms are submitted only when enabled in "
+            "Settings, because that can create records or lock accounts.\n\n"
+            "Every scan obeys the request rate and allowed hosts set in Settings.",
         )
 
     def _show_about(self) -> None:
@@ -868,7 +1132,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         logging.getLogger("webaudit").removeHandler(self.log_handler)
         if self.thread and self.thread.isRunning():
-            self.thread.wait(3000)
+            self.thread.stop()
+            self.thread.wait(5000)
         super().closeEvent(event)
 
 

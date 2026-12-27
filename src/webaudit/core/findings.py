@@ -6,12 +6,14 @@ looks the same wherever it is shown.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from typing import Any
+from urllib.parse import urlparse
 
 from webaudit.core import owasp as _owasp
 
@@ -179,7 +181,7 @@ def _advanced_findings(adv: Mapping[str, Any]) -> list[Finding]:
                 _ADVANCED_SEVERITY.get(str(vuln.get("severity", "")).upper(), Severity.INFO),
                 _ADVANCED_TITLES.get(kind, kind.replace("_", " ").capitalize()),
                 "Common vulnerabilities",
-                target,
+                str(vuln.get("location") or target),
                 _sentences(vuln.get("description"), vuln.get("risk")),
                 str(vuln.get("recommendation", "")),
                 _evidence(vuln.get("details")),
@@ -193,9 +195,16 @@ def _advanced_findings(adv: Mapping[str, Any]) -> list[Finding]:
                 "Reflected cross-site scripting (XSS)",
                 "Injection",
                 str(xss.get("url", target)),
-                f"The parameter '{xss.get('parameter')}' reflects input without encoding.",
-                "Encode output for its HTML context and validate input on the server.",
-                [f"parameter: {xss.get('parameter')}", f"payload: {xss.get('payload')}"],
+                f"The parameter '{xss.get('parameter')}' is reflected in a {xss.get('context', 'HTML')} "
+                "context with the characters needed to break out of it left unencoded.",
+                "Encode output for its context (HTML, attribute or JavaScript), validate input on "
+                "the server and add a Content-Security-Policy.",
+                [
+                    f"method: {xss.get('method', 'GET')}",
+                    f"parameter: {xss.get('parameter')}",
+                    f"payload: {xss.get('payload')}",
+                    *([f"reflection: {xss['evidence']}"] if xss.get("evidence") else []),
+                ],
             )
         )
 
@@ -616,11 +625,23 @@ def _template_findings(hits: list[Mapping[str, Any]]) -> list[Finding]:
     ]
 
 
-def collect_findings(result: Mapping[str, Any]) -> list[Finding]:
+def fingerprint(finding: Finding) -> str:
+    """Stable id of a finding across scans: rule, host and path, and the cookie for cookie findings."""
+    parsed = urlparse(finding.location)
+    location = (
+        f"{parsed.hostname or ''}{parsed.path.rstrip('/')}" if parsed.scheme else finding.location
+    )
+    extra = finding.evidence[0] if finding.evidence and finding.category == "Cookies" else ""
+    key = "|".join((finding.rule, location.lower(), extra))
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def collect_findings(result: Mapping[str, Any], include_triaged: bool = False) -> list[Finding]:
     """Return all findings for a scan result, most severe first, without duplicates.
 
-    ``result`` is the dict from :func:`webaudit.core.scan.run_basic_scan`,
-    optionally with the advanced scanner's results under ``"advanced"``.
+    ``result`` is the dict from :func:`webaudit.core.runner.run_scan`. Findings
+    whose fingerprint is marked false positive or accepted in ``result["triage"]``
+    are left out unless ``include_triaged`` is set.
     """
     findings = _basic_findings(result)
     if result.get("advanced"):
@@ -644,6 +665,9 @@ def collect_findings(result: Mapping[str, Any]) -> list[Finding]:
         if not finding.owasp:
             finding = replace(finding, owasp=_owasp.classify(finding))
         unique.setdefault((finding.title, finding.location.rstrip("/"), extra), finding)
+    triaged = result.get("triage") or {}
+    if triaged and not include_triaged:
+        unique = {k: f for k, f in unique.items() if not triaged.get(fingerprint(f))}
     return sorted(unique.values(), key=lambda f: (f.severity.rank, f.category, f.title))
 
 

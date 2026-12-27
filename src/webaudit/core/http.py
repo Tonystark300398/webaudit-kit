@@ -1,6 +1,8 @@
 """Shared HTTP settings, and scoped authentication for scans behind a login.
 
-Checks call :func:`get` or :func:`new_session` instead of ``requests`` directly.
+Checks call :func:`get` or :func:`new_session` instead of ``requests`` directly,
+so every request also passes through the scan :class:`Controls`: a rate limit
+that backs off on 429/503, a host allow-list, and a cancel flag.
 Without authentication these behave exactly like plain ``requests`` calls. Inside
 ``with authenticated(...)`` they attach the user's headers and cookies, but only
 to the target host (and its subdomains): cookies are scoped to that domain and
@@ -9,6 +11,10 @@ the extra headers are removed when a redirect leaves it.
 
 from __future__ import annotations
 
+import ipaddress
+import logging
+import threading
+import time
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -19,6 +25,8 @@ from urllib.parse import urlparse
 import requests
 
 from webaudit import __version__
+
+log = logging.getLogger(__name__)
 
 USER_AGENT = f"webaudit-kit/{__version__} (+https://github.com/Tonystark300398/webaudit-kit)"
 DEFAULT_HEADERS = {"User-Agent": USER_AGENT}
@@ -36,6 +44,151 @@ def in_scope(url: str, scope_host: str) -> bool:
     host = _base_host(url)
     base = _base_host(scope_host)
     return bool(host) and (host == base or host.endswith("." + base))
+
+
+class RequestCancelled(requests.exceptions.RequestException):
+    """The scan was stopped; raised instead of sending the request."""
+
+
+class OutOfScope(requests.exceptions.InvalidURL):
+    """The URL is outside the scan's allow-list; the request is not sent."""
+
+
+def host_allowed(host: str, patterns: Iterable[str]) -> bool:
+    """Match ``host`` against ``example.com``, ``*.example.com`` or ``10.0.0.0/24`` patterns.
+
+    ``example.com`` also allows ``www.example.com``; ``*.example.com`` allows the
+    domain and every subdomain; an IP address or CIDR range matches IP hosts.
+    """
+    host = (host or "").lower().rstrip(".").strip("[]")
+    for raw in patterns:
+        pattern = raw.strip().lower().rstrip(".")
+        if not pattern:
+            continue
+        try:
+            network = ipaddress.ip_network(pattern, strict=False)
+        except ValueError:
+            network = None
+        if network is not None:
+            try:
+                if ipaddress.ip_address(host) in network:
+                    return True
+            except ValueError:
+                pass
+            continue
+        if pattern.startswith("*."):
+            base = pattern[2:]
+            if host == base or host.endswith("." + base):
+                return True
+        elif host in (pattern, "www." + pattern):
+            return True
+    return False
+
+
+@dataclass
+class Controls:
+    """Per-scan limits applied before and after every request."""
+
+    rate: float | None = None  # requests per second; None = unlimited
+    scope: tuple[str, ...] = ()  # host patterns; empty = no allow-list
+    cancel: threading.Event | None = None
+    max_backoff: float = 30.0
+    requests_sent: int = 0
+    backoff: float = 0.0
+    _next_at: float = 0.0
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @property
+    def cancelled(self) -> bool:
+        return bool(self.cancel and self.cancel.is_set())
+
+    def _sleep(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            if self.cancelled:
+                raise RequestCancelled("scan stopped")
+            time.sleep(min(left, 0.2))
+
+    def check_url(self, url: str) -> None:
+        if self.cancelled:
+            raise RequestCancelled("scan stopped")
+        if self.scope and not host_allowed(urlparse(url).hostname or "", self.scope):
+            log.warning("blocked out-of-scope request: %s", url)
+            raise OutOfScope(f"{url} is outside the allowed scope")
+
+    def before(self, url: str) -> None:
+        self.check_url(url)
+        interval = (1.0 / self.rate) if self.rate else 0.0
+        with self._lock:
+            now = time.monotonic()
+            start = max(now, self._next_at)
+            self._next_at = start + max(interval, self.backoff)
+            self.requests_sent += 1
+        if start > now:
+            self._sleep(start - now)
+
+    def after(self, response: requests.Response) -> None:
+        if response.status_code in (429, 503):
+            retry = str(response.headers.get("Retry-After", ""))
+            wait = float(retry) if retry.isdigit() else max(self.backoff * 2, 1.0)
+            self.backoff = min(wait, self.max_backoff)
+            log.warning(
+                "server answered %s; slowing down to one request every %.1fs",
+                response.status_code,
+                self.backoff,
+            )
+        elif self.backoff:
+            self.backoff = self.backoff / 2 if self.backoff > 0.5 else 0.0
+
+
+_CONTROLS: ContextVar[Controls | None] = ContextVar("webaudit_controls", default=None)
+
+
+@contextmanager
+def controlled(controls: Controls) -> Iterator[Controls]:
+    """Apply ``controls`` to every request made inside the block."""
+    token = _CONTROLS.set(controls)
+    try:
+        yield controls
+    finally:
+        _CONTROLS.reset(token)
+
+
+def current_controls() -> Controls | None:
+    return _CONTROLS.get()
+
+
+def _send(send: Any, method: str, url: str, **kwargs: Any) -> requests.Response:
+    controls = _CONTROLS.get()
+    if controls is not None:
+        controls.before(url)
+    response = send(method, url, **kwargs)
+    if controls is not None:
+        controls.after(response)
+    return response
+
+
+class ControlledSession(requests.Session):
+    """A session whose requests pass through the current :class:`Controls`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.headers.update(DEFAULT_HEADERS)
+
+    def request(self, method: str | bytes, url: str | bytes, *args: Any, **kwargs: Any) -> Any:
+        url_text = url.decode() if isinstance(url, bytes) else url
+        method_text = method.decode() if isinstance(method, bytes) else method
+        parent = super().request
+        return _send(lambda m, u, **kw: parent(m, u, *args, **kw), method_text, url_text, **kwargs)
+
+    def send(self, request: Any, **kwargs: Any) -> Any:
+        # Every hop, including redirects requests follows itself, must stay in scope.
+        # (Checking in rebuild_auth would also block redirects that are only read,
+        # because requests prepares the next hop even with allow_redirects=False.)
+        controls = _CONTROLS.get()
+        if controls is not None:
+            controls.check_url(request.url)
+        return super().send(request, **kwargs)
 
 
 @dataclass
@@ -56,13 +209,12 @@ class AuthConfig:
         return self._session
 
 
-class ScopedSession(requests.Session):
+class ScopedSession(ControlledSession):
     """A session that sends the auth headers and cookies only to the scoped host."""
 
     def __init__(self, auth: AuthConfig) -> None:
         super().__init__()
         self.auth_config = auth
-        self.headers.update(DEFAULT_HEADERS)
 
     def _bind_scope(self, url: str) -> None:
         if self.auth_config.scope is None:
@@ -123,7 +275,9 @@ def get(url: str, **kwargs: Any) -> requests.Response:
     auth = _AUTH.get()
     if auth is None:
         headers = {**DEFAULT_HEADERS, **(kwargs.pop("headers", None) or {})}
-        return requests.get(url, headers=headers, **kwargs)
+        return _send(
+            lambda _m, u, **kw: requests.get(u, **kw), "GET", url, headers=headers, **kwargs
+        )
     return auth.session().get(url, **kwargs)
 
 
@@ -132,9 +286,7 @@ def new_session() -> requests.Session:
     auth = _AUTH.get()
     if auth is not None:
         return auth.session()
-    session = requests.Session()
-    session.headers.update(DEFAULT_HEADERS)
-    return session
+    return ControlledSession()
 
 
 def parse_headers(lines: Iterable[str]) -> dict[str, str]:
