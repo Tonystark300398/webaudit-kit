@@ -4,13 +4,16 @@ Single-page apps build links with JavaScript, so a plain HTML crawl misses them.
 :class:`BrowserRenderer` loads each page in headless Chromium through Playwright
 and hands the rendered HTML to the crawler. Every page load goes through the
 scan controls (rate limit, allow-list, cancel). When an allow-list is set,
-requests the page makes to other hosts are blocked too.
+requests the page makes to other hosts are blocked too. The crawler resolves
+redirects with plain requests first, so the browser only opens pages that stay on
+the target. Same-origin XHR/fetch GET requests the page makes are reported as
+``endpoints`` so the active probes can test API parameters.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any
 from urllib.parse import urlparse
@@ -32,6 +35,7 @@ class RenderedPage:
     status: int
     content_type: str
     html: str
+    endpoints: list[str] = field(default_factory=list)  # same-origin XHR/fetch GET URLs
 
 
 class BrowserRenderer:
@@ -50,6 +54,7 @@ class BrowserRenderer:
         self._browser: Any = None
         self._page: Any = None
         self._cookie_host: str | None = None
+        self._requests: list[tuple[str, str, str]] = []  # (resource type, method, url)
 
     def __enter__(self) -> BrowserRenderer:
         try:
@@ -84,6 +89,12 @@ class BrowserRenderer:
             context.route("**/*", guard)
         self._context = context
         self._page = context.new_page()
+        self._page.on(
+            "request",
+            lambda request: self._requests.append(
+                (request.resource_type, request.method, request.url)
+            ),
+        )
         return self
 
     def __exit__(
@@ -115,9 +126,21 @@ class BrowserRenderer:
         if controls is not None:
             controls.before(url)
         self._add_cookies(url)
+        self._requests.clear()
         response = self._page.goto(url, wait_until="networkidle", timeout=self.timeout_ms)
         status = response.status if response is not None else 0
         content_type = (response.headers.get("content-type", "") if response else "").split(";")[0]
+        origin = urlparse(url)
+        endpoints = []
+        for kind, method, request_url in self._requests:
+            target = urlparse(request_url)
+            if (
+                kind in ("xhr", "fetch")
+                and method == "GET"
+                and (target.scheme, target.netloc) == (origin.scheme, origin.netloc)
+                and request_url not in endpoints
+            ):
+                endpoints.append(request_url)
         return RenderedPage(
-            self._page.url, status, content_type.strip().lower(), self._page.content()
+            self._page.url, status, content_type.strip().lower(), self._page.content(), endpoints
         )

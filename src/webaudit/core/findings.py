@@ -306,6 +306,31 @@ def _tls_findings(tls: Mapping[str, Any]) -> list[Finding]:
     findings: list[Finding] = []
     if not tls.get("reachable"):
         return findings
+    interception = tls.get("interception") or {}
+    if interception.get("suspected"):
+        # What we saw is the interceptor's certificate, not the site's: say so instead of
+        # blaming the site, and skip checks whose results describe the interceptor.
+        findings.append(
+            Finding(
+                Severity.INFO,
+                "HTTPS intercepted on the scanning machine",
+                "Transport security",
+                target,
+                "The certificate this machine received was not the site's own "
+                f"({interception.get('reason')}). Antivirus web shields, corporate or ISP "
+                "proxies re-sign HTTPS traffic this way, so the site's certificate and TLS "
+                "protocols could not be checked from here.",
+                "Scan from a network without HTTPS inspection, or turn off HTTPS scanning in "
+                "the antivirus for the duration of the scan. If you did not expect "
+                "interception, find out which device or software is doing it.",
+                [
+                    f"verify error: {tls.get('verify_error')}",
+                    f"issuer: {interception.get('issuer')}",
+                ],
+                rule_id="WA-tls-interception",
+            )
+        )
+        return findings
     if tls.get("verify_error"):
         findings.append(
             Finding(
@@ -398,7 +423,13 @@ def _crawl_findings(crawl: Mapping[str, Any]) -> list[Finding]:
                         rule_id="WA-password-form-over-http",
                     )
                 )
-            if form.get("has_password") and form.get("method") == "GET":
+            # A form with neither method nor action is submitted by JavaScript (typical in
+            # single-page apps), so its HTML default of GET says nothing.
+            if (
+                form.get("has_password")
+                and form.get("method") == "GET"
+                and not form.get("js_handled")
+            ):
                 findings.append(
                     Finding(
                         Severity.HIGH,

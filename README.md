@@ -329,13 +329,14 @@ webaudit-kit is closest to a passive configuration scanner with a few light acti
 
 ## Known limitations
 
-- JavaScript rendering needs Playwright and Chromium, and it is slower. Without it, content loaded by single-page apps is not discovered.
-- Active probes test up to 20 pages and 40 parameters, and POST forms only when allowed. JSON and GraphQL APIs are not tested.
+- JavaScript rendering needs Playwright and Chromium, and it is slower. Without it, content loaded by single-page apps is not discovered. With it, same-origin API calls the pages make (GET with query parameters) are probed too.
+- Active probes test up to 20 pages and 40 parameters, and POST forms only when allowed. JSON request bodies and GraphQL are not tested.
+- If HTTPS is intercepted on the scanning machine (antivirus web shield, corporate or ISP proxy), the TLS checks report that instead of the site's certificate; scan from another network for TLS results.
 - XSS detection looks at the server's response only. DOM-based and stored XSS are not tested.
 - SQL injection detection relies on database error messages; blind and time-based injection is not tested.
 - A stopped scan cannot be resumed.
 - Library detection relies on version numbers in script URLs.
-- Results are indicative: confirm every finding manually before reporting it.
+- Results are indicative: confirm every finding manually before reporting it. See [docs/validation.md](docs/validation.md) for a run against OWASP Juice Shop: what was found, missed and fixed.
 
 ## Project layout
 

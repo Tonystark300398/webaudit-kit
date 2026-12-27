@@ -94,7 +94,3 @@ disallow_untyped_defs = false
 check_untyped_defs = true
 ignore_missing_imports = true
 
-[[tool.mypy.overrides]]
-# Legacy BeautifulSoup attribute handling (str | AttributeValueList | None) is not typed yet.
-module = "webaudit.core.advanced"
-ignore_errors = true
