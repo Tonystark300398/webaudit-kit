@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -35,49 +34,93 @@ def panel(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
 
 
 class ScoreRing(QWidget):
-    """Circular 0-100 gauge."""
+    """Circular 0-100 gauge: coloured arc, the score, "/ 100" and a one-word rating.
+
+    Everything is drawn inside the widget and scaled from its real size, so nothing
+    is clipped on high-DPI screens or when the window is short.
+    """
+
+    SIDE = 176
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._score: float | None = None
-        self.setMinimumSize(150, 150)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.setFixedSize(160, 160)
+        self._rating = ""
+        self.setFixedSize(self.SIDE, self.SIDE)
 
-    def set_score(self, score: float | None) -> None:
+    def sizeHint(self) -> QSize:
+        return QSize(self.SIDE, self.SIDE)
+
+    def set_score(self, score: float | None, rating: str = "") -> None:
         self._score = score
+        self._rating = rating
+        self.setToolTip(
+            "No scan yet" if score is None else f"Security score {score:g} / 100 ({rating})"
+        )
         self.update()
 
     def paintEvent(self, event) -> None:
-        side = min(self.width(), self.height())
-        rect = QRectF(10, 10, side - 20, side - 20)
+        side = float(min(self.width(), self.height()))
+        thickness = max(8.0, side * 0.075)
+        inset = thickness / 2 + 2
+        x = (self.width() - side) / 2 + inset
+        y = (self.height() - side) / 2 + inset
+        rect = QRectF(x, y, side - 2 * inset, side - 2 * inset)
+
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-        track = QPen(QColor(theme.LINE), 12)
-        track.setCapStyle(Qt.PenCapStyle.RoundCap)
+        track = QPen(QColor(theme.LINE), thickness)
+        track.setCapStyle(Qt.PenCapStyle.FlatCap)
         p.setPen(track)
         p.drawArc(rect, 0, 360 * 16)
 
+        color = QColor(theme.MUTED)
         if self._score is not None:
-            arc = QPen(QColor(theme.score_color(self._score)), 12)
-            arc.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(arc)
-            p.drawArc(rect, 90 * 16, -int(360 * 16 * max(0.0, min(self._score, 100.0)) / 100))
+            color = QColor(theme.score_color(self._score))
+            share = max(0.0, min(self._score, 100.0)) / 100
+            if share > 0:
+                arc = QPen(color, thickness)
+                arc.setCapStyle(Qt.PenCapStyle.RoundCap)
+                p.setPen(arc)
+                p.drawArc(rect, 90 * 16, -max(1, int(360 * 16 * share)))
 
+        number = "--" if self._score is None else f"{self._score:g}"
+        big = QFont(self.font())
+        big.setPixelSize(int(side * 0.25))
+        big.setWeight(QFont.Weight.Bold)
+        small = QFont(self.font())
+        small.setPixelSize(max(11, int(side * 0.075)))
+        label = QFont(small)
+        label.setWeight(QFont.Weight.DemiBold)
+
+        big_m, small_m, label_m = QFontMetricsF(big), QFontMetricsF(small), QFontMetricsF(label)
+        suffix = " / 100"
+        number_w = big_m.horizontalAdvance(number)
+        suffix_w = small_m.horizontalAdvance(suffix)
+        line_h = big_m.ascent()
+        rating = self._rating or ("No scan yet" if self._score is None else "")
+        gap = side * 0.03
+        block_h = line_h + (gap + label_m.height() if rating else 0)
+        top = rect.center().y() - block_h / 2
+        baseline = top + line_h
+        left = rect.center().x() - (number_w + suffix_w) / 2
+
+        p.setFont(big)
         p.setPen(QColor(theme.TEXT))
-        font = QFont(self.font())
-        font.setPointSizeF(26)
-        font.setWeight(QFont.Weight.Bold)
-        p.setFont(font)
-        text = "--" if self._score is None else f"{self._score:g}"
-        p.drawText(rect.adjusted(0, -12, 0, -12), Qt.AlignmentFlag.AlignCenter, text)
-
-        font.setPointSizeF(9)
-        font.setWeight(QFont.Weight.Normal)
-        p.setFont(font)
+        p.drawText(QPointF(left, baseline), number)
+        p.setFont(small)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(rect.adjusted(0, 34, 0, 34), Qt.AlignmentFlag.AlignCenter, "/ 100")
+        p.drawText(QPointF(left + number_w, baseline), suffix)
+
+        if rating:
+            p.setFont(label)
+            p.setPen(color if self._score is not None else QColor(theme.MUTED))
+            width = label_m.horizontalAdvance(rating)
+            p.drawText(
+                QPointF(rect.center().x() - width / 2, baseline + gap + label_m.ascent()), rating
+            )
         p.end()
 
 

@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QStackedWidget,
     QTableWidget,
@@ -199,7 +200,7 @@ class MainWindow(QMainWindow):
         for name in PAGES:
             QListWidgetItem(name, self.nav)
         self.stack = QStackedWidget()
-        self.stack.addWidget(self._build_dashboard())
+        self.stack.addWidget(self._scrollable(self._build_dashboard()))
         self.stack.addWidget(self._build_findings())
         self.stack.addWidget(self._build_owasp())
         self.stack.addWidget(self._build_sitemap())
@@ -304,6 +305,18 @@ class MainWindow(QMainWindow):
             f"({rate}{html.escape(scope)})</span>"
         )
 
+    @staticmethod
+    def _scrollable(page: QWidget) -> QScrollArea:
+        """Wrap a page so it scrolls instead of being squeezed when the window is short."""
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setStyleSheet("QScrollArea { background: transparent; }")
+        page.setObjectName("Root")
+        area.setWidget(page)
+        return area
+
     def _page(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -327,12 +340,16 @@ class MainWindow(QMainWindow):
         top.setSpacing(16)
         score_panel, score_layout = panel("Security score")
         self.ring = ScoreRing()
+        score_layout.addSpacing(4)
         score_layout.addWidget(self.ring, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.rating = QLabel("No scan yet")
+        self.rating = QLabel("Run a scan to see the score.")
         self.rating.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.rating.setObjectName("Muted")
+        self.rating.setWordWrap(True)
         score_layout.addWidget(self.rating)
-        score_panel.setFixedWidth(240)
+        score_layout.addStretch(1)
+        score_panel.setFixedWidth(250)
+        score_panel.setMinimumHeight(score_panel.sizeHint().height())
         top.addWidget(score_panel)
 
         info_panel, info_layout = panel("Target")
@@ -974,8 +991,21 @@ class MainWindow(QMainWindow):
         r = self.result
         counts = severity_counts(self.active)
 
-        self.ring.set_score(float(r["score"]) if r else None)
-        self.rating.setText(score_label(float(r["score"])) if r else "No scan yet")
+        if r:
+            score = float(r["score"])
+            self.ring.set_score(score, score_label(score))
+            total = sum(counts.values())
+            worst = next((level for level in Severity if counts[level]), None)
+            if total and worst is not None:
+                self.rating.setText(
+                    f"{total} finding{'s' if total != 1 else ''} · "
+                    f"{counts[worst]} {worst.value.lower()}"
+                )
+            else:
+                self.rating.setText("No findings")
+        else:
+            self.ring.set_score(None)
+            self.rating.setText("Run a scan to see the score.")
         if r:
             self.cards["URL"].set(str(r.get("url", "")))
             code = int(r.get("http_code") or 0)
