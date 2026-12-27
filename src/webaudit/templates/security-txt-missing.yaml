@@ -1,0 +1,19 @@
+id: security-txt-missing
+name: No security.txt contact file
+severity: info
+category: Best practice
+description: >-
+  The site has no /.well-known/security.txt, so researchers have no
+  published way to report vulnerabilities (RFC 9116).
+recommendation: Publish /.well-known/security.txt with a Contact and an Expires field.
+references:
+  - https://www.rfc-editor.org/rfc/rfc9116
+request:
+  method: GET
+  paths: [/.well-known/security.txt]
+  follow_redirects: true
+match:
+  condition: any
+  rules:
+    - status_not: [200]
+    - body_not_contains: ["Contact:", "contact:"]

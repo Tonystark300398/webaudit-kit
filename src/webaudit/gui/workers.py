@@ -4,52 +4,57 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from typing import Any
+from dataclasses import replace
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
-from webaudit.core.advanced import AdvancedScanner
-from webaudit.core.scan import ScanError, run_basic_scan
+from webaudit.core.runner import ScanOptions, run_scan
+from webaudit.core.scan import ScanError
+from webaudit.core.templates import TemplateError
 
-# (label, advanced checks). An empty tuple runs only the passive basic scan;
-# ("all",) runs every advanced check.
-PROFILES: list[tuple[str, tuple[str, ...]]] = [
-    ("Quick scan (passive)", ()),
-    ("Full scan (passive + active probes)", ("all",)),
-    ("Common vulnerabilities", ("common_vulnerabilities_scan",)),
-    ("Reflected XSS", ("basic_xss_scan",)),
-    ("Open redirect", ("open_redirect_scan",)),
-    ("Directory listing", ("directory_listing_scan",)),
+# (label, preset). Settings from the Scan settings dialog are applied on top.
+PROFILES: list[tuple[str, ScanOptions]] = [
+    ("Quick scan (passive)", ScanOptions.profile("quick")),
+    ("Standard scan (crawl + templates)", ScanOptions.profile("standard")),
+    ("Full scan (+ active probes)", ScanOptions.profile("full")),
+    ("Common vulnerabilities only", ScanOptions(advanced=("common_vulnerabilities_scan",))),
+    ("Reflected XSS only", ScanOptions(advanced=("basic_xss_scan",))),
+    ("Open redirect only", ScanOptions(advanced=("open_redirect_scan",))),
+    ("Directory listing only", ScanOptions(advanced=("directory_listing_scan",))),
 ]
 
 
+def build_options(preset: ScanOptions, settings: ScanOptions) -> ScanOptions:
+    """The preset's choice of checks combined with the user's crawl, template and auth settings."""
+    return replace(
+        preset,
+        max_depth=settings.max_depth,
+        max_pages=settings.max_pages,
+        respect_robots=settings.respect_robots,
+        crawl_delay=settings.crawl_delay,
+        template_dirs=list(settings.template_dirs),
+        auth_headers=dict(settings.auth_headers),
+        auth_cookies=dict(settings.auth_cookies),
+    )
+
+
 class ScanThread(QThread):
-    """Runs the basic scan and, depending on the profile, advanced checks."""
+    """Runs :func:`webaudit.core.runner.run_scan` off the GUI thread."""
 
     progress = pyqtSignal(str)
     completed = pyqtSignal(dict)
     failed = pyqtSignal(str)
 
-    def __init__(self, target: str, checks: tuple[str, ...] = ()) -> None:
+    def __init__(self, target: str, options: ScanOptions | None = None) -> None:
         super().__init__()
         self.target = target
-        self.checks = checks
+        self.options = options or ScanOptions()
 
     def run(self) -> None:
         try:
-            self.progress.emit("Running passive checks...")
-            result: dict[str, Any] = run_basic_scan(self.target)
-            if self.checks:
-                self.progress.emit("Running active probes...")
-                scanner = AdvancedScanner(result["url"])
-                if "all" in self.checks:
-                    result["advanced"] = scanner.scan_all()
-                else:
-                    for method in self.checks:
-                        getattr(scanner, method)()
-                    result["advanced"] = scanner.results
+            result = run_scan(self.target, self.options, progress=self.progress.emit)
             self.completed.emit(result)
-        except ScanError as exc:
+        except (ScanError, TemplateError, ValueError) as exc:
             self.failed.emit(str(exc))
         except Exception as exc:  # keep the GUI alive on unexpected errors
             logging.getLogger(__name__).exception("scan failed")

@@ -1,0 +1,18 @@
+id: config-backup-exposed
+name: Configuration backup exposed
+severity: high
+category: Sensitive files
+description: >-
+  A backup copy of an application configuration file is served as plain
+  text, revealing settings such as database credentials.
+recommendation: >-
+  Delete backup and editor copies of configuration files from the web root
+  and block *.bak, *.old and *~ files.
+request:
+  method: GET
+  paths: [/wp-config.php.bak, /wp-config.php.old, /wp-config.php~, /config.php.bak, /configuration.php.bak]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_contains_any: ["DB_PASSWORD", "DB_USER", "$password", "db_pass"]

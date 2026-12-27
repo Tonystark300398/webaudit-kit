@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "requests>=2.31",
     "beautifulsoup4>=4.12",
+    "PyYAML>=6.0",
 ]
 dynamic = ["version"]
 
@@ -37,6 +38,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
     "types-requests",
+    "types-PyYAML",
     "pre-commit>=3.7",
 ]
 

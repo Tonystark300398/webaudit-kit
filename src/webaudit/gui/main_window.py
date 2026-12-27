@@ -43,7 +43,9 @@ from PyQt6.QtWidgets import (
 from webaudit import __version__
 from webaudit.core.checks import SECURITY_HEADERS
 from webaudit.core.findings import Finding, Severity, collect_findings, severity_counts
+from webaudit.core.runner import ScanOptions
 from webaudit.gui import theme
+from webaudit.gui.settings_dialog import SettingsDialog
 from webaudit.gui.widgets import (
     ScoreRing,
     SeverityBar,
@@ -52,7 +54,7 @@ from webaudit.gui.widgets import (
     StatCard,
     panel,
 )
-from webaudit.gui.workers import PROFILES, QtLogHandler, ScanThread
+from webaudit.gui.workers import PROFILES, QtLogHandler, ScanThread, build_options
 from webaudit.reporting.exporter import ExportError, ReportExporter, score_label
 
 HEADER_NOTES = {
@@ -62,7 +64,7 @@ HEADER_NOTES = {
     "X-Content-Type-Options": "Stops browsers from MIME-sniffing responses.",
 }
 
-PAGES = ("Dashboard", "Findings", "Headers", "Activity log")
+PAGES = ("Dashboard", "Findings", "Site map", "Headers", "TLS & cookies", "Activity log")
 
 
 def _brush(hex_color: str) -> QBrush:
@@ -129,6 +131,7 @@ class MainWindow(QMainWindow):
         self.thread: ScanThread | None = None
         self.authorised_targets: set[str] = set()
         self.profile_label = PROFILES[0][0]
+        self.settings = ScanOptions()
 
         root = QWidget()
         root.setObjectName("Root")
@@ -149,7 +152,9 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self._build_dashboard())
         self.stack.addWidget(self._build_findings())
+        self.stack.addWidget(self._build_sitemap())
         self.stack.addWidget(self._build_headers())
+        self.stack.addWidget(self._build_tls_cookies())
         self.stack.addWidget(self._build_log())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
@@ -203,6 +208,11 @@ class MainWindow(QMainWindow):
         self.scan_button.setMinimumWidth(110)
         self.scan_button.clicked.connect(self.start_scan)
         layout.addWidget(self.scan_button)
+
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setToolTip("Crawl limits, template folder and authentication")
+        self.settings_button.clicked.connect(self.edit_settings)
+        layout.addWidget(self.settings_button)
 
         self.export_button = QPushButton("Export report")
         self.export_button.clicked.connect(self.export_report)
@@ -318,6 +328,53 @@ class MainWindow(QMainWindow):
         layout.addWidget(split, 1)
         return page
 
+    def _build_sitemap(self) -> QWidget:
+        page, layout = self._page(
+            "Site map", "Pages found by the crawler (Standard and Full scans)"
+        )
+        self.sitemap_info = QLabel("")
+        self.sitemap_info.setObjectName("Muted")
+        layout.addWidget(self.sitemap_info)
+        self.sitemap_table = _table(["Status", "URL", "Title", "Forms", "Depth"])
+        hh = self.sitemap_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self.sitemap_table, 1)
+        return page
+
+    def _build_tls_cookies(self) -> QWidget:
+        page, layout = self._page("TLS & cookies", "Certificate, protocols and cookie attributes")
+        tls_panel, tls_layout = panel("TLS")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(28)
+        grid.setVerticalSpacing(14)
+        self.tls_cards = {
+            name: StatCard(name)
+            for name in (
+                "Protocol",
+                "Certificate trusted",
+                "Expires",
+                "Subject",
+                "Issuer",
+                "Legacy TLS",
+            )
+        }
+        for i, card in enumerate(self.tls_cards.values()):
+            grid.addWidget(card, i // 3, i % 3)
+        tls_layout.addLayout(grid)
+        layout.addWidget(tls_panel)
+
+        self.cookie_table = _table(["Cookie", "Secure", "HttpOnly", "SameSite", "Issues"])
+        hh = self.cookie_table.horizontalHeader()
+        for col in range(4):
+            hh.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.cookie_table, 1)
+        return page
+
     def _build_headers(self) -> QWidget:
         page, layout = self._page(
             "Security headers", "HTTP response headers that harden the browser"
@@ -412,16 +469,26 @@ class MainWindow(QMainWindow):
                 return
             self.authorised_targets.add(key)
 
-        label, checks = PROFILES[self.profile.currentIndex()]
+        label, preset = PROFILES[self.profile.currentIndex()]
         self.profile_label = label
-        self.log_view.appendPlainText(f"--- {label}: {target} ---")
-        self.thread = ScanThread(target, checks)
+        options = build_options(preset, self.settings)
+        auth = " (authenticated)" if options.auth_headers or options.auth_cookies else ""
+        self.log_view.appendPlainText(f"--- {label}{auth}: {target} ---")
+        self.thread = ScanThread(target, options)
         self.thread.progress.connect(self.status.setText)
         self.thread.completed.connect(self._on_completed)
         self.thread.failed.connect(self._on_failed)
         self.thread.finished.connect(self._on_finished)
         self._set_busy(True)
         self.thread.start()
+
+    def edit_settings(self) -> None:
+        dialog = SettingsDialog(self.settings, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.settings = dialog.settings()
+            auth = bool(self.settings.auth_headers or self.settings.auth_cookies)
+            self.settings_button.setText("Settings (auth)" if auth else "Settings")
+            self.status.setText("Scan settings saved.")
 
     def new_scan(self) -> None:
         if self.thread and self.thread.isRunning():
@@ -476,6 +543,7 @@ class MainWindow(QMainWindow):
         self.target_input.setEnabled(not busy)
         self.profile.setEnabled(not busy)
         self.export_button.setEnabled(not busy)
+        self.settings_button.setEnabled(not busy)
         self.progress.setVisible(busy)
 
     def _on_completed(self, result: dict[str, Any]) -> None:
@@ -563,10 +631,102 @@ class MainWindow(QMainWindow):
             for col, item in enumerate(cells):
                 self.header_table.setItem(row, col, item)
 
+        self._render_sitemap()
+        self._render_tls_cookies()
+
         findings_row = PAGES.index("Findings")
         self.nav.item(findings_row).setText(
             f"Findings  ({len(self.findings)})" if r else "Findings"
         )
+
+    def _render_sitemap(self) -> None:
+        crawl = (self.result or {}).get("crawl") or {}
+        pages = crawl.get("pages") or []
+        self.sitemap_table.setRowCount(len(pages))
+        for row, pg in enumerate(pages):
+            status = QTableWidgetItem(str(pg.get("status")))
+            code = int(pg.get("status") or 0)
+            status.setForeground(_brush(theme.PASS if code < 400 else theme.FAIL))
+            cells = (
+                status,
+                QTableWidgetItem(str(pg.get("url"))),
+                QTableWidgetItem(str(pg.get("title") or "")),
+                QTableWidgetItem(str(len(pg.get("forms") or []))),
+                QTableWidgetItem(str(pg.get("depth"))),
+            )
+            for col, item in enumerate(cells):
+                item.setToolTip(item.text())
+                self.sitemap_table.setItem(row, col, item)
+        if not self.result:
+            self.sitemap_info.setText("No scan yet.")
+        elif not crawl:
+            self.sitemap_info.setText("This profile does not crawl. Use Standard or Full scan.")
+        else:
+            extra = []
+            if crawl.get("skipped_by_robots"):
+                extra.append(f"{crawl['skipped_by_robots']} skipped by robots.txt")
+            if crawl.get("truncated"):
+                extra.append("stopped at the page limit")
+            if crawl.get("errors"):
+                extra.append(f"{crawl['errors']} request error(s)")
+            self.sitemap_info.setText(
+                f"{len(pages)} page(s) crawled" + (f" ({', '.join(extra)})" if extra else "")
+            )
+
+    def _render_tls_cookies(self) -> None:
+        tls = (self.result or {}).get("tls") or {}
+        cert = tls.get("certificate") or {}
+        if not tls:
+            for card in self.tls_cards.values():
+                card.set("--")
+            if self.result:
+                self.tls_cards["Protocol"].set("Not checked")
+        elif not tls.get("reachable"):
+            for card in self.tls_cards.values():
+                card.set("--")
+            self.tls_cards["Protocol"].set("No TLS endpoint", theme.FAIL)
+        else:
+            trusted = bool(tls.get("verified"))
+            self.tls_cards["Protocol"].set(str(tls.get("protocol") or "--"))
+            self.tls_cards["Certificate trusted"].set(
+                "Yes" if trusted else f"No ({tls.get('verify_error')})",
+                theme.PASS if trusted else theme.FAIL,
+            )
+            days = cert.get("days_left")
+            self.tls_cards["Expires"].set(
+                f"in {days} days" if isinstance(days, int) else "--",
+                theme.FAIL if isinstance(days, int) and days < 30 else None,
+            )
+            self.tls_cards["Subject"].set(str(cert.get("subject") or "--"))
+            self.tls_cards["Issuer"].set(str(cert.get("issuer") or "--"))
+            legacy = tls.get("legacy_protocols") or {}
+            accepted = [k for k, v in legacy.items() if v]
+            untested = [k for k, v in legacy.items() if v is None]
+            if accepted:
+                self.tls_cards["Legacy TLS"].set("Accepts " + ", ".join(accepted), theme.FAIL)
+            elif legacy and not untested:
+                self.tls_cards["Legacy TLS"].set("Refused", theme.PASS)
+            else:
+                self.tls_cards["Legacy TLS"].set("Not tested")
+
+        cookies = (self.result or {}).get("cookies") or []
+        self.cookie_table.setRowCount(len(cookies))
+        for row, c in enumerate(cookies):
+
+            def flag(ok: bool) -> QTableWidgetItem:
+                item = QTableWidgetItem("Yes" if ok else "No")
+                item.setForeground(_brush(theme.PASS if ok else theme.FAIL))
+                return item
+
+            cells = (
+                QTableWidgetItem(str(c.get("name"))),
+                flag(bool(c.get("secure"))),
+                flag(bool(c.get("http_only"))),
+                QTableWidgetItem(str(c.get("same_site") or "--")),
+                QTableWidgetItem(", ".join(c.get("issues") or []) or "OK"),
+            )
+            for col, item in enumerate(cells):
+                self.cookie_table.setItem(row, col, item)
 
     def _apply_filter(self) -> None:
         text = self.search.text().strip().lower()

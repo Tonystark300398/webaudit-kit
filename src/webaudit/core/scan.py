@@ -13,6 +13,7 @@ from typing import Any
 
 import requests
 
+from webaudit.core import http
 from webaudit.core.checks import (
     SECURITY_HEADERS,
     check_directory_listing,
@@ -20,7 +21,6 @@ from webaudit.core.checks import (
     check_https,
     check_server_version,
 )
-from webaudit.core.http import DEFAULT_HEADERS
 from webaudit.core.status import check_status
 
 log = logging.getLogger(__name__)
@@ -59,18 +59,13 @@ def normalize_url(target: str, timeout: float = 8) -> str | None:
     """
     for url in _candidate_urls(target):
         try:
-            response = requests.get(
-                url, timeout=timeout, allow_redirects=True, headers=DEFAULT_HEADERS
-            )
+            response = http.get(url, timeout=timeout, allow_redirects=True)
             return response.url
         except requests.exceptions.SSLError:
             if url.startswith("https://"):
                 try:
-                    response = requests.get(
-                        url.replace("https://", "http://", 1),
-                        timeout=timeout,
-                        allow_redirects=True,
-                        headers=DEFAULT_HEADERS,
+                    response = http.get(
+                        url.replace("https://", "http://", 1), timeout=timeout, allow_redirects=True
                     )
                     return response.url
                 except requests.exceptions.RequestException:

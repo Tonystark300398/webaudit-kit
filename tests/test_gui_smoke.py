@@ -49,13 +49,17 @@ def test_gui_modules_import():
 
 def test_scan_profiles_point_at_real_methods():
     from webaudit.core.advanced import AdvancedScanner
-    from webaudit.gui.workers import PROFILES, ScanThread
+    from webaudit.core.runner import ScanOptions
+    from webaudit.gui.workers import PROFILES, ScanThread, build_options
 
-    assert PROFILES[0][1] == ()
-    for _label, checks in PROFILES:
-        for method in checks:
+    assert PROFILES[0][1].advanced == () and not PROFILES[0][1].crawl
+    for _label, preset in PROFILES:
+        for method in preset.advanced:
             assert method == "all" or callable(getattr(AdvancedScanner, method))
-    assert ScanThread("example.com", ("all",)).checks == ("all",)
+    settings = ScanOptions(max_depth=4, auth_headers={"Authorization": "x"})
+    combined = build_options(PROFILES[1][1], settings)
+    assert combined.crawl and combined.max_depth == 4 and combined.auth_headers
+    assert ScanThread("example.com", combined).options is combined
 
 
 @pytest.mark.skipif(not _qt_can_start(), reason="Qt cannot start a QApplication here")

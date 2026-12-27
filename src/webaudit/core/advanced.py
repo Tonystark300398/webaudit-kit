@@ -15,7 +15,7 @@ from typing import Any
 import requests
 from bs4 import BeautifulSoup
 
-from webaudit.core.http import USER_AGENT
+from webaudit.core import http
 
 log = logging.getLogger(__name__)
 
@@ -33,10 +33,9 @@ class AdvancedScanner:
         """
         self.target_url = target_url.rstrip("/")
         self.timeout = timeout
-        self.session = requests.Session()
+        self.session = http.new_session()
         self.session.headers.update(
             {
-                "User-Agent": USER_AGENT,
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Accept-Language": "en-US,en;q=0.5",
                 "Accept-Encoding": "gzip, deflate",

@@ -1,0 +1,21 @@
+id: git-config-exposed
+name: Git repository configuration exposed
+severity: high
+category: Sensitive files
+description: >-
+  The .git folder is served by the web server. Anyone can download the
+  repository history, which often contains source code and secrets.
+recommendation: >-
+  Remove the .git folder from the web root or deny access to /.git/ in the
+  web server configuration.
+references:
+  - https://owasp.org/www-project-web-security-testing-guide/
+request:
+  method: GET
+  paths: [/.git/config]
+match:
+  condition: all
+  rules:
+    - status: [200]
+    - body_contains: ["[core]"]
+    - body_not_contains: ["<html", "<HTML"]

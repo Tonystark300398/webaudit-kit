@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-from webaudit.core.http import DEFAULT_HEADERS
+from webaudit.core import http
 
 log = logging.getLogger(__name__)
 
@@ -53,9 +53,7 @@ def check_https(url: str, timeout: float = 5) -> bool:
     """Return True if the site, opened over HTTPS, still ends up on HTTPS."""
     https_url = f"https://{urlparse(url).netloc}"
     try:
-        response = requests.get(
-            https_url, timeout=timeout, allow_redirects=True, headers=DEFAULT_HEADERS
-        )
+        response = http.get(https_url, timeout=timeout, allow_redirects=True)
     except requests.exceptions.RequestException as exc:
         log.debug("HTTPS check failed for %s: %s", https_url, exc)
         return False
@@ -68,7 +66,7 @@ def check_headers(url: str, timeout: float = 5) -> dict[str, str | None]:
     Returns an empty dict when the site cannot be reached.
     """
     try:
-        response = requests.get(url, timeout=timeout, headers=DEFAULT_HEADERS)
+        response = http.get(url, timeout=timeout)
     except requests.exceptions.RequestException as exc:
         log.debug("header check failed for %s: %s", url, exc)
         return {}
@@ -90,9 +88,7 @@ def check_directory_listing(
     for path in paths if paths is not None else DEFAULT_LISTING_PATHS:
         full_url = urljoin(url, path)
         try:
-            response = requests.get(
-                full_url, timeout=timeout, allow_redirects=False, headers=DEFAULT_HEADERS
-            )
+            response = http.get(full_url, timeout=timeout, allow_redirects=False)
         except requests.exceptions.RequestException:
             continue
         if response.status_code == 200 and _looks_like_listing(response.text):
@@ -103,7 +99,7 @@ def check_directory_listing(
 def check_server_version(url: str, timeout: float = 5) -> str | None:
     """Return the ``Server`` header, or None when it is absent or the site is down."""
     try:
-        response = requests.get(url, timeout=timeout, allow_redirects=True, headers=DEFAULT_HEADERS)
+        response = http.get(url, timeout=timeout, allow_redirects=True)
     except requests.exceptions.RequestException as exc:
         log.debug("server check failed for %s: %s", url, exc)
         return None

@@ -28,6 +28,8 @@ FAKE_RESULT = {
 @pytest.fixture
 def fake_scan(monkeypatch):
     monkeypatch.setattr("webaudit.core.scan.run_basic_scan", lambda target: dict(FAKE_RESULT))
+    monkeypatch.setattr("webaudit.core.runner.check_cookies", lambda url: [])
+    monkeypatch.setattr("webaudit.core.runner.check_tls", lambda url: {"reachable": False})
 
 
 def test_version(capsys):
