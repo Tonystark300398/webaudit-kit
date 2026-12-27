@@ -2,6 +2,7 @@ id: phpinfo-exposed
 name: phpinfo() page exposed
 severity: medium
 category: Information disclosure
+owasp: A02
 description: >-
   A phpinfo() page shows PHP version, modules, paths and environment
   variables, which helps attackers plan an attack.

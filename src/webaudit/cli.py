@@ -108,11 +108,27 @@ def _build_parser() -> argparse.ArgumentParser:
     tval = tsub.add_parser("validate", help="check template files for errors")
     tval.add_argument("paths", nargs="+", help="template files or folders")
 
+    sub.add_parser("owasp", help="show what each OWASP Top 10:2025 category checks")
     sub.add_parser("gui", help="open the desktop app (needs the [gui] extra)")
     return parser
 
 
+def _cmd_owasp() -> int:
+    from webaudit.core import owasp
+
+    print(f"OWASP Top 10:{owasp.EDITION} coverage in webaudit-kit")
+    print("A black-box scan sees only what a site exposes over HTTP; confirm findings manually.")
+    for category in owasp.CATEGORIES:
+        print()
+        print(f"{category.label}")
+        print(f"  Checks : {category.coverage}")
+        print(f"  Limits : {category.limits}")
+        print(f"  More   : {category.url}")
+    return 0
+
+
 def _print_summary(result: dict[str, Any]) -> None:
+    from webaudit.core import owasp
     from webaudit.core.findings import collect_findings, severity_counts
 
     findings = collect_findings(result)
@@ -134,8 +150,15 @@ def _print_summary(result: dict[str, Any]) -> None:
     print(
         "Findings:       " + ", ".join(f"{n} {level.value.lower()}" for level, n in counts.items())
     )
+    print()
+    print(f"OWASP Top 10:{owasp.EDITION}")
+    for row in owasp.summarise(findings):
+        worst = f"worst: {row.worst.value.lower()}" if row.worst else ""
+        print(f"  {row.category.code}  {row.category.name:<40} {row.count:>3}  {worst}")
+    print()
     for f in findings:
-        print(f"  [{f.severity.value.upper():<6}] {f.title}  ({f.location})")
+        code = f.owasp or "--"
+        print(f"  [{f.severity.value.upper():<6}] {code}  {f.title}  ({f.location})")
 
 
 def _options(args: argparse.Namespace) -> Any:
@@ -248,6 +271,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return gui_main()
     if args.command == "templates":
         return _cmd_templates(args)
+    if args.command == "owasp":
+        return _cmd_owasp()
     return _cmd_scan(args)
 
 

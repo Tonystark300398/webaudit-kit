@@ -2,6 +2,7 @@ id: env-file-exposed
 name: Environment file exposed
 severity: high
 category: Sensitive files
+owasp: A02
 description: >-
   A .env file is publicly readable. These files usually hold database
   passwords, API keys and other secrets.

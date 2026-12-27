@@ -6,6 +6,7 @@ Format (see docs/templates.md)::
     name: Git repository configuration exposed
     severity: high            # high | medium | low | info
     category: Sensitive files
+    owasp: A02                # OWASP Top 10:2025 category, A01..A10 (optional)
     description: ...
     recommendation: ...
     references: [https://...]
@@ -49,6 +50,8 @@ log = logging.getLogger(__name__)
 
 SEVERITIES = ("high", "medium", "low", "info")
 METHODS = ("GET", "HEAD", "POST", "OPTIONS")
+OWASP_CODES = tuple(f"A{n:02d}" for n in range(1, 11))
+
 RULE_KEYS = (
     "status",
     "status_not",
@@ -83,6 +86,7 @@ class Template:
     body: str | None = None
     follow_redirects: bool = False
     references: tuple[str, ...] = ()
+    owasp: str = ""
     source: str = ""
 
 
@@ -157,6 +161,9 @@ def parse_template(data: Any, source: str = "<memory>") -> Template:
     headers = request.get("headers") or {}
     if not isinstance(headers, dict):
         raise TemplateError(f"{where}: 'request.headers' must be a mapping")
+    owasp = str(data.get("owasp") or "").upper().split(":")[0]
+    if owasp and owasp not in OWASP_CODES:
+        raise TemplateError(f"{where}: 'owasp' must be one of A01..A10, got {data['owasp']!r}")
     return Template(
         id=tid,
         name=str(_require(data, "name", where)),
@@ -172,6 +179,7 @@ def parse_template(data: Any, source: str = "<memory>") -> Template:
         body=None if request.get("body") is None else str(request["body"]),
         follow_redirects=bool(request.get("follow_redirects", False)),
         references=tuple(str(r) for r in data.get("references") or ()),
+        owasp=owasp,
         source=source,
     )
 
@@ -280,6 +288,7 @@ def run_templates(
                         "description": template.description,
                         "recommendation": template.recommendation,
                         "references": list(template.references),
+                        "owasp": template.owasp,
                         "url": url,
                         "status": response.status_code,
                         "evidence": body[:160].strip(),

@@ -4,6 +4,28 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-27
+
+### Added
+- **OWASP Top 10:2025 mapping.** Every finding has an `owasp` category (A01-A10). Reports
+  (HTML, PDF, TXT, JSON) include a per-category summary, SARIF rules get `OWASP-Axx:2025`
+  tags and a help link, the CLI prints the breakdown, and the app has an *OWASP Top 10* page
+  plus an OWASP column and filter on *Findings*. `webaudit owasp` explains each category's
+  coverage and limits.
+- **Start-page checks** (`core/page_checks.py`, on in every profile): known-vulnerable or
+  end-of-life JavaScript libraries and CMS version disclosure (A03), mixed content (A04),
+  third-party resources without Subresource Integrity (A08), `X-Powered-By` and missing
+  `Referrer-Policy` (A02), HTTP Basic authentication over plain HTTP (A07).
+- **Crawl checks**: login forms submitted with GET and secrets in URLs (A06), session IDs in
+  URLs (A07).
+- Template `verbose-error-page` for stack traces and debug pages (A10). Templates accept an
+  optional `owasp` key; all built-in templates have one.
+
+### Changed
+- CI uses `actions/checkout@v7`, `actions/setup-python@v7` and `actions/upload-artifact@v7`
+  (Node 24), tests Python 3.10-3.14, and checks out without persisting credentials.
+- Dependabot keeps GitHub Actions and pip dependencies up to date.
+
 ## [2.2.0] - 2026-12-27
 
 ### Added

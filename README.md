@@ -1,10 +1,13 @@
 # webaudit-kit
 
 [![CI](https://github.com/Tonystark300398/webaudit-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Tonystark300398/webaudit-kit/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+![Python](https://img.shields.io/badge/python-3.10%E2%80%933.14-blue)
+![OWASP Top 10](https://img.shields.io/badge/OWASP%20Top%2010-2025-purple)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Website security auditing for sites **you own or are authorised to test**: HTTPS and TLS, security headers, cookie flags, exposed files and directory listings, a bounded crawler, authenticated scanning, YAML detection templates, and light, non-destructive probes for common web issues. Use it as a Python library, a command-line tool, or a PyQt6 desktop app. Reports export to PDF, HTML, JSON, TXT or SARIF.
+
+Every finding is mapped to the [OWASP Top 10:2025](https://owasp.org/Top10/2025/), and reports group results by category.
 
 It is an auditing aid, not a full penetration-testing suite: findings point to likely issues that should be confirmed by hand.
 
@@ -41,6 +44,7 @@ webaudit scan app.example.com -p standard \
 webaudit scan example.com -t ./my-templates        # add your own templates
 webaudit scan example.com -f sarif -o results.sarif --fail-on high   # for CI
 webaudit templates list
+webaudit owasp                                     # what each OWASP category checks
 webaudit templates validate ./my-templates
 webaudit gui                                       # open the desktop app
 ```
@@ -77,6 +81,25 @@ for finding in collect_findings(result):
 
 ReportExporter(result).export_report("report.sarif", "sarif")
 ```
+
+## OWASP Top 10:2025 coverage
+
+Each finding carries an OWASP category (`owasp` in JSON, a tag and help link in SARIF, a column and a filter in the app, a summary table in every report). A scan from outside sees only what the site exposes over HTTP, so some categories can only be covered partly. Run `webaudit owasp` for the same table in the terminal.
+
+![OWASP Top 10 page](docs/screenshot-owasp.png)
+
+| Category | What webaudit-kit checks | Needs manual testing |
+|---|---|---|
+| A01 Broken Access Control | CORS misconfiguration, open redirects, POST forms without anti-CSRF tokens | Authorisation between users and roles (IDOR, privilege escalation) |
+| A02 Security Misconfiguration | Security headers, Referrer-Policy, directory listing, exposed files and status pages, dangerous HTTP methods, server and framework banners | Cloud, container and server settings not visible over HTTP |
+| A03 Software Supply Chain Failures | Known-vulnerable or end-of-life JavaScript libraries (jQuery, jQuery UI, Bootstrap, AngularJS, Lodash, Moment.js), disclosed CMS versions | Server-side dependencies, build pipelines |
+| A04 Cryptographic Failures | HTTPS enforcement, HSTS, TLS certificate and protocols, mixed content, password forms over HTTP | Encryption at rest, key management |
+| A05 Injection | Reflected XSS probes and SQL error signatures (Full scan) | Stored/DOM XSS, blind SQLi, command and template injection |
+| A06 Insecure Design | Secrets in URLs, login forms that submit with GET | Business logic and threat modelling |
+| A07 Authentication Failures | Session cookie flags, session IDs in URLs, Basic auth over HTTP | Password policy, brute-force protection, MFA |
+| A08 Software or Data Integrity Failures | Third-party scripts and styles without Subresource Integrity | Deserialisation, update signing, CI/CD |
+| A09 Security Logging & Alerting Failures | Missing security.txt | Logging and alerting are invisible from outside |
+| A10 Mishandling of Exceptional Conditions | Stack traces and framework debug pages on error | Fail-open logic and error handling inside the app |
 
 ## What it checks
 
@@ -117,6 +140,8 @@ src/webaudit/
 ├─ cli.py               # `webaudit` command
 ├─ core/                # scanning logic, no GUI dependency
 │  ├─ findings.py       # Finding model shared by GUI, CLI and reports
+│  ├─ owasp.py          # OWASP Top 10:2025 categories and mapping
+│  ├─ page_checks.py    # libraries, mixed content, SRI, banners on the start page
 │  ├─ runner.py         # run_scan(): profiles and the order of checks
 │  ├─ crawler.py        # bounded same-origin crawler
 │  ├─ cookies.py        # cookie flag checks

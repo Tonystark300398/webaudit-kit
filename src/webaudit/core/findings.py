@@ -9,9 +9,11 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from typing import Any
+
+from webaudit.core import owasp as _owasp
 
 
 class Severity(str, Enum):
@@ -38,6 +40,7 @@ class Finding:
     recommendation: str
     evidence: list[str] = field(default_factory=list)
     rule_id: str = ""
+    owasp: str = ""  # OWASP Top 10:2025 category code, "A01".."A10"
 
     @property
     def rule(self) -> str:
@@ -50,6 +53,9 @@ class Finding:
         data = asdict(self)
         data["severity"] = self.severity.value
         data["rule_id"] = self.rule
+        category = _owasp.BY_CODE.get(self.owasp)
+        data["owasp"] = category.id if category else ""
+        data["owasp_name"] = category.name if category else ""
         return data
 
 
@@ -383,6 +389,21 @@ def _crawl_findings(crawl: Mapping[str, Any]) -> list[Finding]:
                         rule_id="WA-password-form-over-http",
                     )
                 )
+            if form.get("has_password") and form.get("method") == "GET":
+                findings.append(
+                    Finding(
+                        Severity.HIGH,
+                        "Password form submitted with GET",
+                        "Forms",
+                        str(page.get("url")),
+                        "The login form sends its fields in the URL, so passwords end up in "
+                        "browser history, proxy logs and Referer headers.",
+                        "Submit credentials with POST over HTTPS.",
+                        [f"form action: {action}"],
+                        rule_id="WA-password-form-get",
+                        owasp="A06",
+                    )
+                )
             if form.get("method") == "POST" and not form.get("has_csrf_token"):
                 findings.append(
                     Finding(
@@ -403,6 +424,180 @@ def _crawl_findings(crawl: Mapping[str, Any]) -> list[Finding]:
     return findings
 
 
+_SESSION_PARAMS = {"jsessionid", "phpsessid", "aspsessionid", "sessionid", "session_id", "sid"}
+_SECRET_PARAMS = {
+    "password",
+    "passwd",
+    "pwd",
+    "token",
+    "access_token",
+    "api_key",
+    "apikey",
+    "secret",
+    "auth",
+}
+
+
+def _url_findings(crawl: Mapping[str, Any]) -> list[Finding]:
+    findings: list[Finding] = []
+    for page in crawl.get("pages") or []:
+        url = str(page.get("url", ""))
+        names = {str(n).lower() for n in page.get("params") or []}
+        if ";jsessionid=" in url.lower():
+            names.add("jsessionid")
+        session = sorted(names & _SESSION_PARAMS)
+        secret = sorted(names & _SECRET_PARAMS)
+        if session:
+            findings.append(
+                Finding(
+                    Severity.MEDIUM,
+                    "Session identifier in URL",
+                    "Session management",
+                    url,
+                    "A session identifier is passed in the URL, where it can leak through logs, "
+                    "history and Referer headers and enables session fixation.",
+                    "Keep session identifiers in cookies only (HttpOnly, Secure, SameSite).",
+                    [f"parameter: {name}" for name in session],
+                    rule_id="WA-session-id-in-url",
+                    owasp="A07",
+                )
+            )
+        if secret:
+            findings.append(
+                Finding(
+                    Severity.MEDIUM,
+                    "Sensitive value in URL",
+                    "Forms",
+                    url,
+                    "A parameter that looks like a password, token or key is sent in the URL.",
+                    "Send secrets in POST bodies or headers, never in query strings.",
+                    [f"parameter: {name}" for name in secret],
+                    rule_id="WA-secret-in-url",
+                    owasp="A06",
+                )
+            )
+    return findings
+
+
+def _page_findings(page: Mapping[str, Any]) -> list[Finding]:
+    if not page.get("reachable"):
+        return []
+    url = str(page.get("url", ""))
+    findings: list[Finding] = []
+    for lib in page.get("libraries") or []:
+        fixed = f" Upgrade to {lib['fixed_in']} or later." if lib.get("fixed_in") else ""
+        findings.append(
+            Finding(
+                _TEMPLATE_SEVERITY.get(str(lib.get("severity")), Severity.MEDIUM),
+                f"Vulnerable JavaScript library: {lib['name']} {lib['version']}",
+                "Components",
+                url,
+                f"{lib['advisory']}.",
+                f"Update {lib['name']} and remove unused copies.{fixed}",
+                [f"script: {lib['url']}"],
+                rule_id="WA-page-vulnerable-library-"
+                + re.sub(r"[^a-z0-9]+", "-", str(lib["name"]).lower()).strip("-"),
+                owasp="A03",
+            )
+        )
+    generator = page.get("generator")
+    if generator and any(ch.isdigit() for ch in str(generator)):
+        findings.append(
+            Finding(
+                Severity.LOW,
+                "CMS version disclosed",
+                "Components",
+                url,
+                f"The generator meta tag reveals: {generator}. Attackers use it to look up "
+                "known vulnerabilities.",
+                "Remove the generator tag and keep the CMS and its plugins up to date.",
+                [f"generator: {generator}"],
+                rule_id="WA-page-cms-version-disclosed",
+                owasp="A03",
+            )
+        )
+    mixed = page.get("mixed_content") or []
+    active = [m for m in mixed if m.get("kind") == "active"]
+    if mixed:
+        findings.append(
+            Finding(
+                Severity.MEDIUM if active else Severity.LOW,
+                "Mixed content on an HTTPS page",
+                "Transport security",
+                url,
+                "The HTTPS page loads resources over plain HTTP"
+                + (
+                    ", including scripts or styles that an attacker could replace."
+                    if active
+                    else "."
+                ),
+                "Load every resource over HTTPS (or send CSP upgrade-insecure-requests).",
+                [f"{m.get('element')}: {m.get('url')}" for m in mixed[:10]],
+                rule_id="WA-page-mixed-content",
+                owasp="A04",
+            )
+        )
+    missing_sri = page.get("missing_sri") or []
+    if missing_sri:
+        findings.append(
+            Finding(
+                Severity.LOW,
+                "Third-party resources without Subresource Integrity",
+                "Integrity",
+                url,
+                f"{len(missing_sri)} script(s) or stylesheet(s) from other origins load without an "
+                "integrity hash, so a compromised CDN could change them.",
+                "Add integrity and crossorigin attributes, or self-host the files.",
+                [f"resource: {src}" for src in missing_sri[:10]],
+                rule_id="WA-page-missing-sri",
+                owasp="A08",
+            )
+        )
+    if page.get("powered_by"):
+        findings.append(
+            Finding(
+                Severity.LOW,
+                "Framework version disclosed",
+                "Information disclosure",
+                url,
+                f"The response reveals the framework: {page['powered_by']}.",
+                "Remove X-Powered-By and X-AspNet-Version headers.",
+                [f"X-Powered-By: {page['powered_by']}"],
+                rule_id="WA-page-powered-by-disclosed",
+                owasp="A02",
+            )
+        )
+    if not page.get("referrer_policy"):
+        findings.append(
+            Finding(
+                Severity.INFO,
+                "Missing Referrer-Policy header",
+                "Security headers",
+                url,
+                "Full URLs, including query strings, may be sent to other sites in the Referer "
+                "header.",
+                "Send Referrer-Policy: strict-origin-when-cross-origin (or stricter).",
+                rule_id="WA-page-missing-referrer-policy",
+                owasp="A02",
+            )
+        )
+    if page.get("basic_auth_over_http"):
+        findings.append(
+            Finding(
+                Severity.HIGH,
+                "HTTP Basic authentication over plain HTTP",
+                "Session management",
+                url,
+                "The server asks for Basic credentials on an unencrypted connection, so they are "
+                "sent in clear text with every request.",
+                "Require HTTPS before asking for credentials.",
+                rule_id="WA-page-basic-auth-over-http",
+                owasp="A07",
+            )
+        )
+    return findings
+
+
 def _template_findings(hits: list[Mapping[str, Any]]) -> list[Finding]:
     return [
         Finding(
@@ -415,6 +610,7 @@ def _template_findings(hits: list[Mapping[str, Any]]) -> list[Finding]:
             [f"template: {hit.get('id')}", f"status: {hit.get('status')}"]
             + ([f"response: {hit['evidence']}"] if hit.get("evidence") else []),
             rule_id=f"WA-tpl-{hit.get('id')}",
+            owasp=str(hit.get("owasp") or ""),
         )
         for hit in hits
     ]
@@ -435,6 +631,9 @@ def collect_findings(result: Mapping[str, Any]) -> list[Finding]:
         findings += _tls_findings(result["tls"])
     if result.get("crawl"):
         findings += _crawl_findings(result["crawl"])
+        findings += _url_findings(result["crawl"])
+    if result.get("page"):
+        findings += _page_findings(result["page"])
     if result.get("templates"):
         findings += _template_findings(result["templates"])
 
@@ -442,6 +641,8 @@ def collect_findings(result: Mapping[str, Any]) -> list[Finding]:
     for finding in findings:
         # Cookie findings are per cookie, so the cookie name is part of the key.
         extra = finding.evidence[0] if finding.category == "Cookies" and finding.evidence else ""
+        if not finding.owasp:
+            finding = replace(finding, owasp=_owasp.classify(finding))
         unique.setdefault((finding.title, finding.location.rstrip("/"), extra), finding)
     return sorted(unique.values(), key=lambda f: (f.severity.rank, f.category, f.title))
 

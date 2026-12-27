@@ -1,0 +1,35 @@
+id: verbose-error-page
+name: Stack trace or debug page on error
+severity: medium
+category: Error handling
+owasp: A10
+description: >-
+  Requesting a page that does not exist, or a malformed URL, returns a stack
+  trace or a framework debug page. It reveals code paths, versions and
+  sometimes configuration values, and shows that errors are not handled.
+recommendation: >-
+  Turn off debug mode in production and return a generic error page; log the
+  details on the server instead.
+references:
+  - https://owasp.org/Top10/2025/A10_2025-Mishandling_of_Exceptional_Conditions/
+  - https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+request:
+  method: GET
+  paths:
+    - /webaudit-probe-404
+    - /webaudit-probe.php?id[]=1
+    - /%ff
+  follow_redirects: false
+match:
+  condition: any
+  rules:
+    - body_regex: "Traceback \\(most recent call last\\)"
+    - body_regex: "at [A-Za-z0-9_$.]+\\([A-Za-z0-9_]+\\.java:[0-9]+\\)"
+    - body_contains_any:
+        - "You're seeing this error because you have <code>DEBUG = True</code>"
+        - "Whoops, looks like something went wrong"
+        - "Server Error in '/' Application"
+        - "<b>Fatal error</b>:"
+        - "Werkzeug Debugger"
+        - "ActionController::RoutingError"
+        - "NullReferenceException"

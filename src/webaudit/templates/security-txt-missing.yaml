@@ -2,6 +2,7 @@ id: security-txt-missing
 name: No security.txt contact file
 severity: info
 category: Best practice
+owasp: A09
 description: >-
   The site has no /.well-known/security.txt, so researchers have no
   published way to report vulnerabilities (RFC 9116).

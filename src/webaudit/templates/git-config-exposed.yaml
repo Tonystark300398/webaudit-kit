@@ -2,6 +2,7 @@ id: git-config-exposed
 name: Git repository configuration exposed
 severity: high
 category: Sensitive files
+owasp: A02
 description: >-
   The .git folder is served by the web server. Anyone can download the
   repository history, which often contains source code and secrets.
